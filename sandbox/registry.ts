@@ -4,13 +4,13 @@ import type { User } from "./auth.ts";
 import { signedIn } from "./auth.ts";
 import type { Permission } from "./chancela.ts";
 import { audit, Reader } from "./check.ts";
-import { DRE_GROUPS } from "./db.ts";
+import { STATEMENT_GROUPS } from "./db.ts";
 import type { Ctx } from "./http.ts";
 import { fail, json, readBody } from "./http.ts";
 import { randomId } from "./ids.ts";
 
 // The registers: companies (each CNPJ), bank accounts, categories (the chart of
-// accounts, each tied to a line of the DRE), cost centers and contacts (customers
+// accounts, each tied to a line of the income statement), cost centers and contacts (customers
 // and suppliers). Nothing here is ever deleted, only deactivated, so old bills
 // keep pointing at what they were registered with.
 
@@ -31,66 +31,66 @@ type Register = {
 };
 
 const COMPANY: Register = {
-  table: "companies", path: "companies", prefix: "co_", label: "empresa", needs: "admin",
+  table: "companies", path: "companies", prefix: "co_", label: "company", needs: "admin",
   // closedUntil is shown here but changed only through /api/companies/:id/closing (closing.ts).
   columns: { name: "name", cnpj: "cnpj", active: "active", closedUntil: "closed_until" },
   read(input) {
     const cnpj = input.text("cnpj", "CNPJ", 18).replace(/\D/g, "");
-    if (cnpj !== "" && cnpj.length !== 14) input.fail("cnpj", "O CNPJ tem 14 números.");
-    return { name: input.text("name", "Nome", 120, true), cnpj, active: input.bool("active", true) };
+    if (cnpj !== "" && cnpj.length !== 14) input.fail("cnpj", "A CNPJ has 14 digits.");
+    return { name: input.text("name", "Name", 120, true), cnpj, active: input.bool("active", true) };
   },
 };
 
 const ACCOUNT: Register = {
-  table: "accounts", path: "accounts", prefix: "ac_", label: "conta bancária", needs: "admin",
+  table: "accounts", path: "accounts", prefix: "ac_", label: "bank account", needs: "admin",
   columns: { companyId: "company_id", name: "name", bank: "bank", openingCents: "opening_cents", openingDate: "opening_date", active: "active" },
   read(input) {
     return {
-      company_id: input.id("companyId", "Empresa"),
-      name: input.text("name", "Nome", 80, true),
-      bank: input.text("bank", "Banco, agência e conta", 120),
-      opening_cents: input.signedCents("openingCents", "Saldo inicial"),
-      opening_date: input.date("openingDate", "Data do saldo inicial"),
+      company_id: input.id("companyId", "Company"),
+      name: input.text("name", "Name", 80, true),
+      bank: input.text("bank", "Bank, branch and account", 120),
+      opening_cents: input.signedCents("openingCents", "Opening balance"),
+      opening_date: input.date("openingDate", "Opening balance date"),
       active: input.bool("active", true),
     };
   },
   async verify(ctx, values) {
     const found = await ctx.db.query("SELECT 1 FROM companies WHERE id = ?", values.company_id);
-    return found.length > 0 ? null : ["companyId", "Essa empresa não existe."];
+    return found.length > 0 ? null : ["companyId", "That company does not exist."];
   },
 };
 
 const CATEGORY: Register = {
-  table: "categories", path: "categories", prefix: "cat_", label: "categoria", needs: "admin",
-  columns: { kind: "kind", name: "name", dreGroup: "dre_group", active: "active" },
+  table: "categories", path: "categories", prefix: "cat_", label: "category", needs: "admin",
+  columns: { kind: "kind", name: "name", statementGroup: "statement_group", active: "active" },
   read(input) {
-    const kind = input.oneOf("kind", ["pagar", "receber"] as const, "Escolha despesa ou receita.");
-    const group = input.oneOf("dreGroup", DRE_GROUPS.map((item) => item.key), "Escolha a linha do DRE.");
-    if (input.ok && DRE_GROUPS.find((item) => item.key === group)?.kind !== kind) input.fail("dreGroup", "Essa linha do DRE não é do mesmo tipo da categoria.");
-    return { kind, name: input.text("name", "Nome", 80, true), dre_group: group, active: input.bool("active", true) };
+    const kind = input.oneOf("kind", ["payable", "receivable"] as const, "Choose expense or income.");
+    const group = input.oneOf("statementGroup", STATEMENT_GROUPS.map((item) => item.key), "Choose the income statement line.");
+    if (input.ok && STATEMENT_GROUPS.find((item) => item.key === group)?.kind !== kind) input.fail("statementGroup", "That income statement line is not of the same kind as the category.");
+    return { kind, name: input.text("name", "Name", 80, true), statement_group: group, active: input.bool("active", true) };
   },
 };
 
 const COST_CENTER: Register = {
-  table: "cost_centers", path: "cost-centers", prefix: "cc_", label: "centro de custo", needs: "admin",
+  table: "cost_centers", path: "cost-centers", prefix: "cc_", label: "cost center", needs: "admin",
   columns: { name: "name", active: "active" },
   read(input) {
-    return { name: input.text("name", "Nome", 80, true), active: input.bool("active", true) };
+    return { name: input.text("name", "Name", 80, true), active: input.bool("active", true) };
   },
 };
 
 const CONTACT: Register = {
-  table: "contacts", path: "contacts", prefix: "ct_", label: "contato", needs: "edit",
+  table: "contacts", path: "contacts", prefix: "ct_", label: "contact", needs: "edit",
   columns: { name: "name", document: "document", email: "email", phone: "phone", pix: "pix", isCustomer: "is_customer", isSupplier: "is_supplier", active: "active" },
   read(input) {
-    const document = input.text("document", "CPF ou CNPJ", 18).replace(/\D/g, "");
-    if (document !== "" && document.length !== 11 && document.length !== 14) input.fail("document", "O CPF tem 11 números e o CNPJ, 14.");
+    const document = input.text("document", "CPF or CNPJ", 18).replace(/\D/g, "");
+    if (document !== "" && document.length !== 11 && document.length !== 14) input.fail("document", "A CPF has 11 digits and a CNPJ, 14.");
     return {
-      name: input.text("name", "Nome", 120, true),
+      name: input.text("name", "Name", 120, true),
       document,
       email: input.text("email", "E-mail", 120),
-      phone: input.text("phone", "Telefone", 40),
-      pix: input.text("pix", "Chave Pix", 120),
+      phone: input.text("phone", "Phone", 40),
+      pix: input.text("pix", "Pix key", 120),
       is_customer: input.bool("isCustomer", false),
       is_supplier: input.bool("isSupplier", false),
       active: input.bool("active", true),
@@ -121,7 +121,7 @@ export function registryRoutes(server: Server, ctx: Ctx): void {
   // Everything the screens need to fill their menus, in one call.
   server.route("GET", "/api/bootstrap", signedIn(ctx, async (_request, user) => {
     const [companies, accounts, categories, costCenters, contacts] = await Promise.all(REGISTERS.map((register) => list(ctx, register)));
-    return json({ me: user, companies, accounts, categories, costCenters, contacts, dreGroups: DRE_GROUPS });
+    return json({ me: user, companies, accounts, categories, costCenters, contacts, statementGroups: STATEMENT_GROUPS });
   }));
 
   for (const register of REGISTERS) {
@@ -129,19 +129,19 @@ export function registryRoutes(server: Server, ctx: Ctx): void {
 
     const save = (id: string | null) => async (request: Request, user: User) => {
       const body = await readBody(request);
-      if (!body) return fail(400, "INVALID_BODY", "Envie os dados em JSON.");
+      if (!body) return fail(400, "INVALID_BODY", "Send the data as JSON.");
       const input = new Reader(body);
       const values = register.read(input);
-      if (!input.ok) return fail(422, "INVALID_FIELDS", "Confira os campos.", input.fields);
+      if (!input.ok) return fail(422, "INVALID_FIELDS", "Check the fields.", input.fields);
       const problem = register.verify ? await register.verify(ctx, values) : null;
-      if (problem) return fail(422, "INVALID_FIELDS", "Confira os campos.", { [problem[0]]: problem[1] });
+      if (problem) return fail(422, "INVALID_FIELDS", "Check the fields.", { [problem[0]]: problem[1] });
       const columns = Object.keys(values);
       const newId = id ?? randomId(register.prefix);
       const statement: [string, ...SqlParam[]] = id
         ? [`UPDATE ${register.table} SET ${columns.map((column) => `${column} = ?`).join(", ")} WHERE id = ? RETURNING *`, ...Object.values(values), id]
         : [`INSERT INTO ${register.table} (id, ${columns.join(", ")}, created_at) VALUES (?, ${columns.map(() => "?").join(", ")}, ?) RETURNING *`, newId, ...Object.values(values), Date.now()];
-      const [rows] = await db.batch([statement, audit(user, id ? "editou" : "criou", register.table, newId, `${register.label}: ${values.name}`)]);
-      if (rows.length === 0) return fail(404, "NOT_FOUND", `Não encontrei ${register.label === "empresa" || register.label.startsWith("conta") || register.label === "categoria" ? "essa" : "esse"} ${register.label}.`);
+      const [rows] = await db.batch([statement, audit(user, id ? "edited" : "created", register.table, newId, `${register.label}: ${values.name}`)]);
+      if (rows.length === 0) return fail(404, "NOT_FOUND", `That ${register.label} was not found.`);
       return json({ item: shown(register, rows[0]) }, id ? 200 : 201);
     };
 

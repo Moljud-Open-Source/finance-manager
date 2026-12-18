@@ -29,23 +29,23 @@ export function clearCookie(name: string, request: Request, ctx: Ctx): string {
 }
 
 const TROUBLES: Record<Trouble, [code: string, message: string]> = {
-  NOT_CONFIGURED: ["CHANCELA_NOT_CONFIGURED", "O login ainda não foi configurado. Abra a página inicial para ver os passos."],
-  REFUSED: ["CHANCELA_REFUSED", "O Chancela recusou este sistema. Abra a página inicial para ver o motivo."],
-  UNAVAILABLE: ["CHANCELA_UNAVAILABLE", "Não foi possível falar com o Chancela agora. Tente de novo em instantes."],
+  NOT_CONFIGURED: ["CHANCELA_NOT_CONFIGURED", "Sign-in is not set up yet. Open the home page to see the steps."],
+  REFUSED: ["CHANCELA_REFUSED", "Chancela refused this app. Open the home page to see why."],
+  UNAVAILABLE: ["CHANCELA_UNAVAILABLE", "Could not reach Chancela right now. Try again in a moment."],
 };
 
 /** Why Chancela said no, in one sentence. The front page says the same, with the steps to fix it. */
 export const REFUSALS: Record<Refusal, string> = {
-  CREDENTIAL: "O Chancela recusou a credencial deste sistema: o valor de CHANCELA_API_KEY não é de nenhum app cadastrado lá (foi digitado errado, trocado, ou o app foi excluído).",
-  SITE: "O Chancela aceitou a credencial, mas recusou o endereço deste sistema: ele não está entre os Sites do app no Chancela.",
-  NO_SITE: "O Chancela aceitou a credencial, mas o app não tem nenhum site cadastrado lá.",
+  CREDENTIAL: "Chancela refused this app's credential: the value of CHANCELA_API_KEY does not belong to any app registered there (it was mistyped, replaced, or the app was deleted).",
+  SITE: "Chancela accepted the credential but refused this app's address: it is not among the app's sites in Chancela.",
+  NO_SITE: "Chancela accepted the credential, but the app has no site registered there.",
 };
 
 /** The API answer for a failure to reach Chancela; anything else is rethrown. */
 export function troubleResponse(error: unknown): Response {
   if (!(error instanceof ChancelaError)) throw error;
   const [code, message] = TROUBLES[error.trouble];
-  return fail(503, code, error.refusal ? `${REFUSALS[error.refusal]} Abra a página inicial para ver os passos.` : message);
+  return fail(503, code, error.refusal ? `${REFUSALS[error.refusal]} Open the home page to see the steps.` : message);
 }
 
 /** The API token of an `Authorization: Bearer` header: null without one, "" when it is malformed. */
@@ -57,10 +57,10 @@ function bearer(request: Request): string | null {
 }
 
 const NEEDS: Record<Permission, string> = {
-  read: "Seu usuário não tem acesso a este sistema.",
-  edit: "Seu usuário não pode lançar nem dar baixa. Peça a um administrador do Chancela a flag finance.editAll.",
-  approve: "Seu usuário não pode aprovar, cancelar nem estornar. Peça a um administrador do Chancela a flag finance.approve.",
-  admin: "Só administradores podem fazer isso.",
+  read: "Your user has no access to this app.",
+  edit: "Your user may not register or pay bills. Ask a Chancela administrator for the flag finance.editAll.",
+  approve: "Your user may not approve, cancel or undo payments. Ask a Chancela administrator for the flag finance.approve.",
+  admin: "Only administrators may do this.",
 };
 
 type Guarded = (request: Request, user: User, params: Record<string, string>) => Response | Promise<Response>;
@@ -72,7 +72,7 @@ type Guarded = (request: Request, user: User, params: Record<string, string>) =>
  */
 export function signedIn(ctx: Ctx, handler: Guarded, needed: Permission = "read") {
   return async (request: Request, params: Record<string, string>): Promise<Response> => {
-    if (request.method !== "GET" && !sameOrigin(request, ctx.secrets)) return fail(403, "FORBIDDEN_ORIGIN", "Requisição de outra origem.");
+    if (request.method !== "GET" && !sameOrigin(request, ctx.secrets)) return fail(403, "FORBIDDEN_ORIGIN", "Request from another origin.");
     if (configProblems(ctx).length > 0) return troubleResponse(new ChancelaError("NOT_CONFIGURED"));
     const apiToken = bearer(request);
     let who: Identity | null = null;
@@ -85,19 +85,19 @@ export function signedIn(ctx: Ctx, handler: Guarded, needed: Permission = "read"
     } catch (error) {
       return troubleResponse(error);
     }
-    if (!who && apiToken !== null) return fail(401, "INVALID_TOKEN", "Token de API inválido, expirado ou revogado. Crie outro no seu perfil do Chancela.");
-    if (!who) return fail(401, "NOT_SIGNED_IN", "Sua sessão terminou. Entre de novo.");
-    if (!who.role) return fail(403, "NO_ROLE", "Seu usuário não tem acesso a este sistema. Peça a um administrador do Chancela para definir a prop role e dar a este sistema permissão de leitura sobre ela.");
-    if (!who.can.read) return fail(403, "NO_ACCESS", "Seu usuário não tem acesso a este sistema. Peça a um administrador do Chancela uma das flags finance.readAll, finance.editAll ou finance.approve, e que este sistema tenha permissão de leitura sobre ela.");
+    if (!who && apiToken !== null) return fail(401, "INVALID_TOKEN", "Invalid, expired or revoked API token. Create another one in your Chancela profile.");
+    if (!who) return fail(401, "NOT_SIGNED_IN", "Your session ended. Sign in again.");
+    if (!who.role) return fail(403, "NO_ROLE", "Your user has no access to this app. Ask a Chancela administrator to set the prop role and to give this app permission to read it.");
+    if (!who.can.read) return fail(403, "NO_ACCESS", "Your user has no access to this app. Ask a Chancela administrator for one of the flags finance.readAll, finance.editAll or finance.approve, and to give this app permission to read it.");
     if (!who.can[needed]) return fail(403, "FORBIDDEN", NEEDS[needed]);
     return handler(request, { id: who.email, role: who.role, can: who.can, username: nameOf(who.email), email: who.email }, params);
   };
 }
 
 export function authRoutes(server: Server, ctx: Ctx): void {
-  // Signs out of this app only: the session at Chancela goes on (see the /saiu page).
+  // Signs out of this app only: the session at Chancela goes on (see the /signed-out page).
   server.route("POST", "/api/logout", (request) => {
-    if (!sameOrigin(request, ctx.secrets)) return fail(403, "FORBIDDEN_ORIGIN", "Requisição de outra origem.");
+    if (!sameOrigin(request, ctx.secrets)) return fail(403, "FORBIDDEN_ORIGIN", "Request from another origin.");
     const response = empty();
     response.headers.append("Set-Cookie", clearCookie(SESSION_COOKIE, request, ctx));
     return response;

@@ -4,50 +4,45 @@ import { ChancelaError, chancelaUrl, configProblems, resolveSession, type Refusa
 import type { Ctx } from "./http.ts";
 import { cookie, escape, ownOrigin, page, redirect } from "./http.ts";
 import { randomToken, safeEqual } from "./ids.ts";
+import { LABEL } from "./label.ts";
 
 // Pages are answered by routes, not served from public/, because only a route can send
 // the security headers. They hold no inline script: scripts and styles are files in
 // public/assets/.
 //
 // There is no sign-in page here. `/` asks Chancela who the browser is and either shows
-// the ledger or sends the person to sign in there (see docs/signin.md in Chancela).
+// the app or sends the person to sign in there (see docs/signin.md in Chancela).
 
-const FONTS = `<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,500..800&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&family=Nunito:wght@800&display=swap">`;
-
-const LOGO = `<svg class="logo" viewBox="0 0 132 34" role="img" aria-label="Moljud">
-<circle cx="17" cy="17" r="13.5" fill="none" stroke="#FD7247" stroke-width="2.6"/>
-<path d="M10 13.2h13.2M19.6 9.6l3.8 3.6-3.8 3.6" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
-<path d="M24 20.8H10.8M14.4 17.2l-3.8 3.6 3.8 3.6" fill="none" stroke="#FD7247" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
-<text x="38" y="25" fill="currentColor" font-family="Nunito,'Arial Rounded MT Bold',system-ui,sans-serif" font-weight="800" font-size="24" letter-spacing="-.2">moljud</text>
-</svg>`;
-
-function document(title: string, script: string | null, body: string, fonts: boolean): string {
+function document(title: string, script: string | null, body: string): string {
   return `<!DOCTYPE html>
-<html lang="pt-BR">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="robots" content="noindex">
-<title>${title}</title>
-${fonts ? FONTS : ""}
+<meta name="application-name" content="${escape(LABEL.name)}">
+<title>${escape(title)}</title>
+<link rel="icon" href="${escape(LABEL.favicon)}">
 <link rel="stylesheet" href="/assets/app.css">
+<link rel="stylesheet" href="/label/theme.css">
 ${script ? `<script type="module" src="/assets/${script}"></script>` : ""}
 </head>
 ${body}
 </html>`;
 }
 
+/** The logo, in a version for each theme (the CSS shows the right one), and the product tag. */
+const BRAND = `<div class="brand"><img class="logo logo-light" src="${escape(LABEL.logo)}" alt="${escape(LABEL.name)}"><img class="logo logo-dark" src="${escape(LABEL.logoDark)}" alt="${escape(LABEL.name)}"><span class="prod">${escape(LABEL.product)}</span></div>`;
+
 /** A centered card with the logo and a message: no script, no data from the database. `html` is trusted markup. */
 function notice(title: string, html: string, status = 200, wide = false): Response {
-  return page(document(`${title} · Moljud Financeiro`, null, `<body class="center">
+  return page(document(`${title} · ${LABEL.name}`, null, `<body class="center">
 <main class="sheet${wide ? " guide" : ""}">
-  <div class="brand">${LOGO}<span class="prod">Financeiro</span></div>
+  ${BRAND}
   <h1>${escape(title)}</h1>
   ${html}
 </main>
-</body>`, false), false, status);
+</body>`), status);
 }
 
 /**
@@ -58,56 +53,56 @@ function setupGuide(ctx: Ctx, origin: string, refusal: Refusal | null): Response
   const missing = configProblems(ctx);
   // What to do about each refusal. The sentence before it (REFUSALS) says what was refused.
   const fix: Record<Refusal, string> = {
-    CREDENTIAL: `No Chancela, abra o app, gere uma credencial nova e salve-a em <code>CHANCELA_API_KEY</code> (passos 2 e 4). Confira também se <code>CHANCELA_URL</code> aponta para o Chancela certo.`,
-    SITE: `O endereço recusado foi <code>${escape(origin)}</code>. No Chancela, abra o app e escreva esse endereço em <b>Sites deste app</b> (passo 2). Se esse não é o endereço que as pessoas abrem no navegador, cadastre o endereço certo em <code>PUBLIC_ORIGIN</code> (passo 4).`,
-    NO_SITE: `No Chancela, abra o app e escreva <code>${escape(origin)}</code> em <b>Sites deste app</b> (passo 2). O resto da configuração está certo.`,
+    CREDENTIAL: `In Chancela, open the app, generate a new credential and save it in <code>CHANCELA_API_KEY</code> (steps 2 and 4). Also check that <code>CHANCELA_URL</code> points to the right Chancela.`,
+    SITE: `The refused address was <code>${escape(origin)}</code>. In Chancela, open the app and write that address in <b>Sites of this app</b> (step 2). If that is not the address people open in the browser, set the right one in <code>PUBLIC_ORIGIN</code> (step 4).`,
+    NO_SITE: `In Chancela, open the app and write <code>${escape(origin)}</code> in <b>Sites of this app</b> (step 2). The rest of the setup is right.`,
   };
   const why = missing.length > 0
-    ? `<p class="note">Falta configurar: ${missing.map((name) => `<code>${escape(name)}</code>`).join(" e ")}.</p>`
+    ? `<p class="note">Still to set: ${missing.map((name) => `<code>${escape(name)}</code>`).join(" and ")}.</p>`
     : refusal
-      ? `<p class="note"><b>Motivo:</b> ${escape(REFUSALS[refusal])}</p>\n<p class="note">${fix[refusal]}</p>`
+      ? `<p class="note"><b>Reason:</b> ${escape(REFUSALS[refusal])}</p>\n<p class="note">${fix[refusal]}</p>`
       : "";
-  return notice("Configurar o login pelo Chancela", `${why}
-<p class="note">Os usuários deste sistema vêm do Chancela. Quem administra o Chancela faz os passos 1 a 3; quem publica este sistema faz o passo 4.</p>
+  return notice("Set up sign-in through Chancela", `${why}
+<p class="note">The users of this app come from Chancela. Whoever administers Chancela does steps 1 to 3; whoever publishes this app does step 4.</p>
 <ol class="steps">
-<li><b>No Chancela, em Esquema</b>, importe o schema dos usuários internos da Moljud: ele traz a chave <code>role</code> (valores <code>administrador</code>, <code>funcionario</code> e <code>visitante</code>) e as flags deste sistema, <code>finance.readAll</code>, <code>finance.editAll</code> e <code>finance.approve</code>. (Só na primeira vez.)</li>
-<li><b>Em Apps → Criar app</b>, dê o nome “Moljud Financeiro” e copie a credencial <code>chk_…</code>, que aparece uma única vez. Depois, no app:
+<li><b>In Chancela, under Schema</b>, create the key <code>role</code> (text, allowed values <code>admin</code>, <code>employee</code> and <code>guest</code>) and this app's flags <code>finance.readAll</code>, <code>finance.editAll</code> and <code>finance.approve</code> (true or false). (Only the first time.)</li>
+<li><b>Under Apps → Create app</b>, name it “${escape(LABEL.name)}” and copy the credential <code>chk_…</code>, which is shown only once. Then, in the app:
   <ul>
-  <li>marque <b>Ler</b> em <code>role</code>, <code>finance.readAll</code>, <code>finance.editAll</code> e <code>finance.approve</code>, e em nenhuma outra prop (não marque Escrever);</li>
-  <li>em Sites deste app, escreva <code>${escape(origin)}</code>;</li>
-  <li>marque <b>Permitir tokens de API pessoais</b>, se alguém for usar o modo API.</li>
+  <li>tick <b>Read</b> on <code>role</code>, <code>finance.readAll</code>, <code>finance.editAll</code> and <code>finance.approve</code>, and on no other prop (do not tick Write);</li>
+  <li>in Sites of this app, write <code>${escape(origin)}</code>;</li>
+  <li>tick <b>Allow personal API tokens for this app</b>, if anyone will use the API.</li>
   </ul></li>
-<li><b>Em Usuários</b>, cada pessoa precisa da prop <code>role</code>. <code>administrador</code> faz tudo, inclusive os cadastros, sem precisar de flag. <code>funcionario</code> e <code>visitante</code> só fazem o que as flags dão, marcadas como verdadeiras: <code>finance.readAll</code> entra e vê tudo; <code>finance.editAll</code> lança contas, dá baixa, concilia, anexa e importa; <code>finance.approve</code> aprova contas a pagar, cancela, estorna e define o orçamento. Sem nenhuma dessas flags, a pessoa não entra.</li>
-<li><b>No painel da Cloudflare deste sistema</b> (Workers &amp; Pages → o Worker → Settings → Variables and Secrets → Add, tipo Secret), crie:
+<li><b>Under Users</b>, each person needs the prop <code>role</code>. <code>admin</code> does everything, the registers included, with no flag needed. <code>employee</code> and <code>guest</code> do only what the flags set to true give them: <code>finance.readAll</code> gets in and sees everything; <code>finance.editAll</code> registers bills, pays them, reconciles, attaches and imports; <code>finance.approve</code> approves bills to pay, cancels, undoes payments and sets the budget. Without any of these flags, the person cannot get in.</li>
+<li><b>In this app's Cloudflare dashboard</b> (Workers &amp; Pages → the Worker → Settings → Variables and Secrets → Add, type Secret), create:
   <ul>
-  <li><code>CHANCELA_URL</code>: o endereço do Chancela, como <code>https://chancela.suaempresa.com</code>;</li>
-  <li><code>CHANCELA_API_KEY</code>: a credencial <code>chk_…</code> do passo 2;</li>
-  <li><code>PUBLIC_ORIGIN</code> (opcional): o endereço que as pessoas abrem no navegador, como <code>https://financeiro.suaempresa.com</code>, só o site, sem nada depois. É preciso apenas quando esse endereço só encaminha para o Worker e o endereço mostrado no passo 2 sai diferente (por exemplo, <code>…workers.dev</code>).</li>
+  <li><code>CHANCELA_URL</code>: the address of Chancela, such as <code>https://chancela.example.com</code>;</li>
+  <li><code>CHANCELA_API_KEY</code>: the credential <code>chk_…</code> from step 2;</li>
+  <li><code>PUBLIC_ORIGIN</code> (optional): the address people open in the browser, such as <code>https://finance.example.com</code>, only the site, nothing after it. Needed only when that address just forwards to the Worker and the address shown in step 2 comes out different (for example, <code>…workers.dev</code>).</li>
   </ul></li>
 </ol>
-<p class="note">Depois de salvar, recarregue esta página.</p>
-<p><a class="btn primary" href="/">Tentar de novo</a></p>`, 503, true);
+<p class="note">After saving, reload this page.</p>
+<p><a class="btn primary" href="/">Try again</a></p>`, 503, true);
 }
 
 const NAV: [view: string, label: string][] = [
-  ["painel", "Painel"],
-  ["pagar", "Contas a pagar"],
-  ["receber", "Contas a receber"],
-  ["inadimplencia", "Inadimplência"],
-  ["fluxo", "Fluxo de caixa"],
-  ["conciliacao", "Conciliação bancária"],
-  ["dre", "DRE"],
-  ["orcamento", "Orçamento"],
-  ["centros", "Centros de custo"],
-  ["transferencias", "Transferências"],
-  ["cadastros", "Cadastros"],
-  ["historico", "Histórico"],
-  ["avisos", "Avisos por e-mail"],
+  ["dashboard", "Dashboard"],
+  ["payables", "Bills to pay"],
+  ["receivables", "Bills to receive"],
+  ["aging", "Aging"],
+  ["cashflow", "Cash flow"],
+  ["reconciliation", "Bank reconciliation"],
+  ["income-statement", "Income statement"],
+  ["budget", "Budget"],
+  ["cost-centers", "Cost centers"],
+  ["transfers", "Transfers"],
+  ["registers", "Registers"],
+  ["history", "History"],
+  ["alerts", "E-mail alerts"],
 ];
 
-const APP = document("MOLJUD FINANCEIRO", "app.js", `<body class="shell">
+const APP = document(LABEL.name, "app.js", `<body class="shell">
 <aside class="side" id="side" aria-label="Menu">
-  <div class="brand">${LOGO}<span class="prod">Financeiro</span></div>
+  ${BRAND}
   <nav class="nav" id="nav">
 ${NAV.map(([view, label]) => `    <a href="#/${view}" data-view="${view}">${label}</a>`).join("\n")}
   </nav>
@@ -115,13 +110,13 @@ ${NAV.map(([view, label]) => `    <a href="#/${view}" data-view="${view}">${labe
 <div class="scrim-side" id="scrim-side" hidden></div>
 <div class="page">
   <header class="top">
-    <button class="icon-btn menu-btn" id="menu" type="button" aria-label="Abrir o menu" aria-controls="side" aria-expanded="false"></button>
+    <button class="icon-btn menu-btn" id="menu" type="button" aria-label="Open the menu" aria-controls="side" aria-expanded="false"></button>
     <h1 class="view-title" id="view-title"></h1>
     <div class="top-right">
-      <select class="sel" id="company" aria-label="Empresa"></select>
+      <select class="sel" id="company" aria-label="Company"></select>
       <span class="who" id="me"></span>
-      <button class="icon-btn" id="theme" type="button" aria-label="Alternar tema claro/escuro" title="Tema"></button>
-      <button class="btn ghost sm" id="logout" type="button">Sair</button>
+      <button class="icon-btn" id="theme" type="button" aria-label="Switch between light and dark theme" title="Theme"></button>
+      <button class="btn ghost sm" id="logout" type="button">Sign out</button>
     </div>
   </header>
   <div class="banner" id="banner" hidden></div>
@@ -129,8 +124,8 @@ ${NAV.map(([view, label]) => `    <a href="#/${view}" data-view="${view}">${labe
 </div>
 <dialog id="dialog"><div id="dialog-body"></div></dialog>
 <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
-<noscript><p class="muted">Esta página precisa de JavaScript.</p></noscript>
-</body>`, true);
+<noscript><p class="muted">This page needs JavaScript.</p></noscript>
+</body>`);
 
 const STATE_COOKIE = "fin_login";
 const STATE_PARAM = "s";
@@ -170,8 +165,8 @@ export function pageRoutes(server: Server, ctx: Ctx): void {
     } catch (error) {
       if (!(error instanceof ChancelaError)) throw error;
       if (error.trouble !== "UNAVAILABLE") return setupGuide(ctx, origin, error.refusal);
-      return notice("Chancela fora do ar", `<p class="note">O login deste sistema é feito pelo Chancela, que não respondeu agora. Tente de novo em instantes.</p>
-<p><a class="btn primary" href="/">Tentar de novo</a></p>`, 503);
+      return notice("Chancela is down", `<p class="note">Sign-in to this app goes through Chancela, which did not answer just now. Try again in a moment.</p>
+<p><a class="btn primary" href="/">Try again</a></p>`, 503);
     }
 
     if (!session.who) {
@@ -181,22 +176,22 @@ export function pageRoutes(server: Server, ctx: Ctx): void {
     if (url.search) return redirect("/");
     if (!session.who.role || !session.who.can.read) {
       const why = !session.who.role
-        ? `o Chancela não informou a este sistema um valor válido da prop <code>role</code> para o seu usuário. Os valores aceitos são <code>administrador</code>, <code>funcionario</code> e <code>visitante</code>.`
-        : `o seu usuário é <code>${escape(session.who.role)}</code>, mas não tem nenhuma flag deste sistema (<code>finance.readAll</code>, <code>finance.editAll</code> ou <code>finance.approve</code>) marcada como verdadeira.`;
-      return notice("Sem acesso", `<p class="note">Você entrou como <b>${escape(session.who.email)}</b>, mas esse usuário não tem acesso ao Moljud Financeiro.</p>
-<p class="note"><b>Motivo:</b> ${why}</p>
-<p class="note">Peça a um administrador do Chancela para conferir duas coisas: que o seu usuário tem a prop <code>role</code> e as flags certas, e que o app deste sistema tem <b>Ler</b> marcado em <code>role</code> e nas flags <code>finance.*</code> (sem isso o Chancela não as mostra a este sistema).</p>
-<p><a class="btn primary" href="/">Tentar de novo</a> <a class="btn" href="${escape(chancelaUrl(ctx) ?? "/")}/me">Abrir o Chancela</a></p>`, 403);
+        ? `Chancela did not give this app a valid value of the prop <code>role</code> for your user. The accepted values are <code>admin</code>, <code>employee</code> and <code>guest</code>.`
+        : `your user is <code>${escape(session.who.role)}</code>, but none of this app's flags (<code>finance.readAll</code>, <code>finance.editAll</code> or <code>finance.approve</code>) is set to true.`;
+      return notice("No access", `<p class="note">You signed in as <b>${escape(session.who.email)}</b>, but this user has no access to ${escape(LABEL.name)}.</p>
+<p class="note"><b>Reason:</b> ${why}</p>
+<p class="note">Ask a Chancela administrator to check two things: that your user has the prop <code>role</code> and the right flags, and that this app has <b>Read</b> ticked on <code>role</code> and on the <code>finance.*</code> flags (without that, Chancela does not show them to this app).</p>
+<p><a class="btn primary" href="/">Try again</a> <a class="btn" href="${escape(chancelaUrl(ctx) ?? "/")}/me">Open Chancela</a></p>`, 403);
     }
-    return page(APP, true);
+    return page(APP);
   });
 
-  // After "Sair". Going straight back to `/` would sign the person in again, because the
+  // After "Sign out". Going straight back to `/` would sign the person in again, because the
   // session at Chancela is still open: only Chancela can end it.
-  server.route("GET", "/saiu", () => {
+  server.route("GET", "/signed-out", () => {
     const chancela = chancelaUrl(ctx);
-    return notice("Você saiu", `<p class="note">Você saiu do Moljud Financeiro neste navegador.</p>
-<p class="note">Sua sessão no Chancela continua aberta, e é ela que abre este e os outros sistemas. Em um computador compartilhado, saia também de lá.</p>
-<p><a class="btn primary" href="/">Entrar de novo</a>${chancela ? ` <a class="btn" href="${escape(chancela)}/me">Sair do Chancela</a>` : ""}</p>`);
+    return notice("You signed out", `<p class="note">You signed out of ${escape(LABEL.name)} in this browser.</p>
+<p class="note">Your session at Chancela is still open, and it is what opens this and the other apps. On a shared computer, sign out there too.</p>
+<p><a class="btn primary" href="/">Sign in again</a>${chancela ? ` <a class="btn" href="${escape(chancela)}/me">Sign out of Chancela</a>` : ""}</p>`);
   });
 }

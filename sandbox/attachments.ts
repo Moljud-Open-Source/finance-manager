@@ -30,7 +30,7 @@ function sniff(bytes: Uint8Array): string | null {
 function cleanName(text: string | null): string {
   // oxlint-disable-next-line no-control-regex -- removing control characters on purpose
   const clean = (text ?? "").replace(/[\u0000-\u001f\u007f/\\]/g, "").trim().slice(0, 120);
-  return clean || "arquivo";
+  return clean || "file";
 }
 
 type AttachmentRow = { id: string; title_id: string; name: string; content_type: string; size: number; created_by: string; created_at: number };
@@ -57,14 +57,14 @@ export function attachmentRoutes(server: Server, ctx: Ctx): void {
 
   server.route("POST", "/api/titles/:id/attachments", signedIn(ctx, async (request, user, { id }) => {
     const declared = Number(request.headers.get("Content-Length") ?? "0");
-    if (declared > MAX_FILE) return fail(413, "TOO_LARGE", "O arquivo passa de 5 MB. Envie um PDF ou uma foto menor.");
+    if (declared > MAX_FILE) return fail(413, "TOO_LARGE", "The file is larger than 5 MB. Send a smaller PDF or photo.");
     const [title] = await db.query<{ description: string; n: number }>(
       "SELECT t.description, (SELECT COUNT(*) FROM attachments f WHERE f.title_id = t.id) AS n FROM titles t WHERE t.id = ?", id);
-    if (!title) return fail(404, "NOT_FOUND", "Conta não encontrada. Ela pode ter sido excluída.");
-    if (title.n >= MAX_PER_TITLE) return fail(409, "TOO_MANY", `Uma conta guarda até ${MAX_PER_TITLE} arquivos. Remova algum antes de anexar outro.`);
+    if (!title) return fail(404, "NOT_FOUND", "Bill not found. It may have been deleted.");
+    if (title.n >= MAX_PER_TITLE) return fail(409, "TOO_MANY", `A bill holds up to ${MAX_PER_TITLE} files. Remove one before attaching another.`);
     const body = await request.arrayBuffer().catch(() => null);
-    if (!body || body.byteLength === 0) return fail(400, "EMPTY_FILE", "O arquivo está vazio.");
-    if (body.byteLength > MAX_FILE) return fail(413, "TOO_LARGE", "O arquivo passa de 5 MB. Envie um PDF ou uma foto menor.");
+    if (!body || body.byteLength === 0) return fail(400, "EMPTY_FILE", "The file is empty.");
+    if (body.byteLength > MAX_FILE) return fail(413, "TOO_LARGE", "The file is larger than 5 MB. Send a smaller PDF or photo.");
 
     const name = cleanName(new URL(request.url).searchParams.get("name"));
     const type = sniff(new Uint8Array(body, 0, Math.min(16, body.byteLength))) ?? "application/octet-stream";
@@ -76,7 +76,7 @@ export function attachmentRoutes(server: Server, ctx: Ctx): void {
     for (let start = 0, part = 0; start < body.byteLength; start += PART, part++) {
       statements.push(["INSERT INTO attachment_parts (attachment_id, part, data) VALUES (?, ?, ?)", fileId, part, body.slice(start, start + PART)]);
     }
-    statements.push(audit(user, "anexou", "titles", id, `o arquivo "${name}" (${Math.ceil(body.byteLength / 1024)} KB)`));
+    statements.push(audit(user, "attached", "titles", id, `the file "${name}" (${Math.ceil(body.byteLength / 1024)} KB)`));
     await db.batch(statements);
     const [row] = await db.query<AttachmentRow>("SELECT * FROM attachments WHERE id = ?", fileId);
     return json({ item: shown(row) }, 201);
@@ -85,7 +85,7 @@ export function attachmentRoutes(server: Server, ctx: Ctx): void {
   // The file. PDFs and images open in the browser; anything else, or ?download=1, downloads.
   server.route("GET", "/api/attachments/:id", signedIn(ctx, async (request, _user, { id }) => {
     const [row] = await db.query<AttachmentRow>("SELECT * FROM attachments WHERE id = ?", id);
-    if (!row) return fail(404, "NOT_FOUND", "Arquivo não encontrado. Ele pode ter sido removido.");
+    if (!row) return fail(404, "NOT_FOUND", "File not found. It may have been removed.");
     const parts = await db.query<{ data: ArrayBuffer }>("SELECT data FROM attachment_parts WHERE attachment_id = ? ORDER BY part", id);
     const viewable = row.content_type !== "application/octet-stream" && new URL(request.url).searchParams.get("download") !== "1";
     const ascii = row.name.replace(/[^\x20-\x7e]|["\\;]/g, "_");
@@ -105,12 +105,12 @@ export function attachmentRoutes(server: Server, ctx: Ctx): void {
   // who may also approve (and administrators) may remove any.
   server.route("DELETE", "/api/attachments/:id", signedIn(ctx, async (_request, user, { id }) => {
     const [row] = await db.query<AttachmentRow>("SELECT * FROM attachments WHERE id = ?", id);
-    if (!row) return fail(404, "NOT_FOUND", "Arquivo não encontrado. Ele pode já ter sido removido.");
-    if (row.created_by !== user.email && !user.can.approve) return fail(403, "FORBIDDEN", "Só quem anexou o arquivo, quem também pode aprovar e os administradores podem removê-lo.");
+    if (!row) return fail(404, "NOT_FOUND", "File not found. It may have been removed already.");
+    if (row.created_by !== user.email && !user.can.approve) return fail(403, "FORBIDDEN", "Only whoever attached the file, people who may also approve, and administrators can remove it.");
     await db.batch([
       ["DELETE FROM attachment_parts WHERE attachment_id = ?", id],
       ["DELETE FROM attachments WHERE id = ?", id],
-      audit(user, "removeu o anexo", "titles", row.title_id, `"${row.name}"`),
+      audit(user, "removed attachment", "titles", row.title_id, `"${row.name}"`),
     ]);
     return empty();
   }, "edit"));

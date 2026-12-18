@@ -5,86 +5,68 @@ import type { Database, Databases } from "../deps/databases.ts";
 //
 // Money is kept in cents, as whole numbers, so sums never drift. Dates are text in
 // the form YYYY-MM-DD, which sorts and compares correctly as text.
-//
-// The first two statements are the old ledger ("entries"). The statements after them
-// build the company finance system and copy every old entry into it as a bill
-// ("título") of the first company, paid from the "Caixa" account when it was paid.
 
-const NEW_ID = (prefix: string) => `'${prefix}' || lower(hex(randomblob(8)))`;
-
-/** The groups of the income statement (DRE), in the order they appear there. */
-export const DRE_GROUPS = [
-  { key: "receita_bruta", kind: "receber", label: "Receita bruta" },
-  { key: "deducoes", kind: "pagar", label: "Deduções e impostos sobre vendas" },
-  { key: "custos", kind: "pagar", label: "Custos dos produtos e serviços" },
-  { key: "despesas_pessoal", kind: "pagar", label: "Despesas com pessoal" },
-  { key: "despesas_administrativas", kind: "pagar", label: "Despesas administrativas" },
-  { key: "despesas_comerciais", kind: "pagar", label: "Despesas comerciais" },
-  { key: "receita_financeira", kind: "receber", label: "Receitas financeiras" },
-  { key: "despesa_financeira", kind: "pagar", label: "Despesas financeiras" },
-  { key: "outras_receitas", kind: "receber", label: "Outras receitas" },
-  { key: "outras_despesas", kind: "pagar", label: "Outras despesas" },
-  { key: "impostos_lucro", kind: "pagar", label: "IRPJ e CSLL" },
+/** The groups of the income statement, in the order they appear there. */
+export const STATEMENT_GROUPS = [
+  { key: "gross_revenue", kind: "receivable", label: "Gross revenue" },
+  { key: "deductions", kind: "payable", label: "Deductions and sales taxes" },
+  { key: "costs", kind: "payable", label: "Cost of goods and services" },
+  { key: "personnel", kind: "payable", label: "Personnel expenses" },
+  { key: "administrative", kind: "payable", label: "Administrative expenses" },
+  { key: "selling", kind: "payable", label: "Selling expenses" },
+  { key: "financial_income", kind: "receivable", label: "Financial income" },
+  { key: "financial_expenses", kind: "payable", label: "Financial expenses" },
+  { key: "other_income", kind: "receivable", label: "Other income" },
+  { key: "other_expenses", kind: "payable", label: "Other expenses" },
+  { key: "income_tax", kind: "payable", label: "Income taxes (IRPJ and CSLL)" },
   // Outside the income statement: they move cash but are not results.
-  { key: "investimentos", kind: "pagar", label: "Investimentos (fora do DRE)" },
-  { key: "retiradas", kind: "pagar", label: "Distribuição de lucros (fora do DRE)" },
-  { key: "aportes", kind: "receber", label: "Aportes e empréstimos (fora do DRE)" },
+  { key: "investments", kind: "payable", label: "Investments (outside the income statement)" },
+  { key: "distributions", kind: "payable", label: "Profit distributions (outside the income statement)" },
+  { key: "contributions", kind: "receivable", label: "Capital contributions and loans (outside the income statement)" },
 ] as const;
 
-export type DreGroup = (typeof DRE_GROUPS)[number]["key"];
+export type StatementGroup = (typeof STATEMENT_GROUPS)[number]["key"];
 
-const SEED_CATEGORIES: [id: string, kind: string, name: string, group: DreGroup][] = [
-  ["cat_vendas", "receber", "Venda de produtos", "receita_bruta"],
-  ["cat_servicos", "receber", "Prestação de serviços", "receita_bruta"],
-  ["cat_rendimentos", "receber", "Rendimentos de aplicações", "receita_financeira"],
-  ["cat_outras_receitas", "receber", "Outras receitas", "outras_receitas"],
-  ["cat_aportes", "receber", "Aporte de sócios", "aportes"],
-  ["cat_impostos_vendas", "pagar", "Impostos sobre vendas (Simples, ISS, ICMS)", "deducoes"],
-  ["cat_fornecedores", "pagar", "Fornecedores e matéria-prima", "custos"],
-  ["cat_terceiros", "pagar", "Serviços de terceiros", "custos"],
-  ["cat_salarios", "pagar", "Salários e encargos", "despesas_pessoal"],
-  ["cat_beneficios", "pagar", "Benefícios (VR, VT, plano de saúde)", "despesas_pessoal"],
-  ["cat_prolabore", "pagar", "Pró-labore", "despesas_pessoal"],
-  ["cat_aluguel", "pagar", "Aluguel e condomínio", "despesas_administrativas"],
-  ["cat_utilidades", "pagar", "Energia, água, telefone e internet", "despesas_administrativas"],
-  ["cat_contabilidade", "pagar", "Contabilidade e jurídico", "despesas_administrativas"],
-  ["cat_software", "pagar", "Softwares e sistemas", "despesas_administrativas"],
-  ["cat_material", "pagar", "Material de escritório e limpeza", "despesas_administrativas"],
-  ["cat_marketing", "pagar", "Marketing e publicidade", "despesas_comerciais"],
-  ["cat_comissoes", "pagar", "Comissões de vendas", "despesas_comerciais"],
-  ["cat_tarifas", "pagar", "Tarifas bancárias", "despesa_financeira"],
-  ["cat_juros", "pagar", "Juros e multas", "despesa_financeira"],
-  ["cat_irpj", "pagar", "IRPJ e CSLL", "impostos_lucro"],
-  ["cat_investimentos", "pagar", "Máquinas, equipamentos e obras", "investimentos"],
-  ["cat_lucros", "pagar", "Distribuição de lucros", "retiradas"],
-  ["cat_outras_despesas", "pagar", "Outras despesas", "outras_despesas"],
+const SEED_CATEGORIES: [id: string, kind: string, name: string, group: StatementGroup][] = [
+  ["cat_products", "receivable", "Product sales", "gross_revenue"],
+  ["cat_services", "receivable", "Services", "gross_revenue"],
+  ["cat_yields", "receivable", "Investment income", "financial_income"],
+  ["cat_other_income", "receivable", "Other income", "other_income"],
+  ["cat_contributions", "receivable", "Partner contributions", "contributions"],
+  ["cat_sales_taxes", "payable", "Sales taxes (Simples, ISS, ICMS)", "deductions"],
+  ["cat_suppliers", "payable", "Suppliers and raw materials", "costs"],
+  ["cat_outsourced", "payable", "Outsourced services", "costs"],
+  ["cat_payroll", "payable", "Salaries and payroll taxes", "personnel"],
+  ["cat_benefits", "payable", "Benefits (meal, transport, health plan)", "personnel"],
+  ["cat_owner_pay", "payable", "Owners' pay (pró-labore)", "personnel"],
+  ["cat_rent", "payable", "Rent and building fees", "administrative"],
+  ["cat_utilities", "payable", "Power, water, phone and internet", "administrative"],
+  ["cat_accounting", "payable", "Accounting and legal", "administrative"],
+  ["cat_software", "payable", "Software and systems", "administrative"],
+  ["cat_supplies", "payable", "Office and cleaning supplies", "administrative"],
+  ["cat_marketing", "payable", "Marketing and advertising", "selling"],
+  ["cat_commissions", "payable", "Sales commissions", "selling"],
+  ["cat_bank_fees", "payable", "Bank fees", "financial_expenses"],
+  ["cat_interest", "payable", "Interest and fines", "financial_expenses"],
+  ["cat_income_tax", "payable", "IRPJ and CSLL", "income_tax"],
+  ["cat_equipment", "payable", "Machinery, equipment and works", "investments"],
+  ["cat_dividends", "payable", "Profit distribution", "distributions"],
+  ["cat_other_expenses", "payable", "Other expenses", "other_expenses"],
 ];
 
-export function openDb(databases: Databases): Database {
-  return databases.open("app", [
-    // The old ledger, kept as it was.
-    `CREATE TABLE entries (
-      id TEXT PRIMARY KEY,
-      kind TEXT NOT NULL CHECK (kind IN ('receita', 'despesa')),
-      description TEXT NOT NULL,
-      category TEXT NOT NULL,
-      amount_cents INTEGER NOT NULL CHECK (amount_cents > 0),
-      date TEXT NOT NULL,
-      paid INTEGER NOT NULL DEFAULT 1,
-      created_by TEXT NOT NULL,
-      created_at INTEGER NOT NULL,
-      updated_by TEXT NOT NULL,
-      updated_at INTEGER NOT NULL
-    )`,
-    "CREATE INDEX entries_by_date ON entries (date)",
+/** Quotes a value for the seed statements below, which hold no input from anyone. */
+const sql = (text: string) => `'${text.replaceAll("'", "''")}'`;
 
-    // Company finance.
+export function openDb(databases: Databases): Database {
+  return databases.open("finance", [
     `CREATE TABLE companies (
       id TEXT PRIMARY KEY,
       name TEXT NOT NULL,
       cnpj TEXT NOT NULL DEFAULT '',
       active INTEGER NOT NULL DEFAULT 1,
-      created_at INTEGER NOT NULL
+      created_at INTEGER NOT NULL,
+      -- Month closing: nothing dated up to this day may change in this company.
+      closed_until TEXT
     )`,
     `CREATE TABLE accounts (
       id TEXT PRIMARY KEY,
@@ -98,9 +80,9 @@ export function openDb(databases: Databases): Database {
     )`,
     `CREATE TABLE categories (
       id TEXT PRIMARY KEY,
-      kind TEXT NOT NULL CHECK (kind IN ('receber', 'pagar')),
+      kind TEXT NOT NULL CHECK (kind IN ('receivable', 'payable')),
       name TEXT NOT NULL,
-      dre_group TEXT NOT NULL,
+      statement_group TEXT NOT NULL,
       active INTEGER NOT NULL DEFAULT 1,
       created_at INTEGER NOT NULL
     )`,
@@ -122,10 +104,14 @@ export function openDb(databases: Databases): Database {
       active INTEGER NOT NULL DEFAULT 1,
       created_at INTEGER NOT NULL
     )`,
-    // A bill to pay ("pagar") or to receive ("receber"). Paid when paid_date is set.
+    // A bill to pay ("payable") or to receive ("receivable"). Paid when paid_date is set.
+    // The amount of a paid bill is what it settled; paid_cents is what moved in the bank:
+    // amount_cents + interest_cents − discount_cents. A partial payment splits a bill:
+    // what is left becomes a new bill whose split_from points back at it. barcode is the
+    // boleto's barcode line, digits only.
     `CREATE TABLE titles (
       id TEXT PRIMARY KEY,
-      kind TEXT NOT NULL CHECK (kind IN ('receber', 'pagar')),
+      kind TEXT NOT NULL CHECK (kind IN ('receivable', 'payable')),
       company_id TEXT NOT NULL REFERENCES companies (id),
       contact_id TEXT REFERENCES contacts (id),
       category_id TEXT NOT NULL REFERENCES categories (id),
@@ -148,11 +134,16 @@ export function openDb(databases: Databases): Database {
       created_by TEXT NOT NULL,
       created_at INTEGER NOT NULL,
       updated_by TEXT NOT NULL,
-      updated_at INTEGER NOT NULL
+      updated_at INTEGER NOT NULL,
+      interest_cents INTEGER NOT NULL DEFAULT 0,
+      discount_cents INTEGER NOT NULL DEFAULT 0,
+      split_from TEXT,
+      barcode TEXT NOT NULL DEFAULT ''
     )`,
     "CREATE INDEX titles_by_due ON titles (due_date)",
     "CREATE INDEX titles_by_paid ON titles (paid_date)",
     "CREATE INDEX titles_by_issue ON titles (issue_date)",
+    "CREATE INDEX titles_by_split ON titles (split_from)",
     // How a bill is split among cost centers, in hundredths of a percent (10000 = 100%).
     `CREATE TABLE allocations (
       title_id TEXT NOT NULL REFERENCES titles (id) ON DELETE CASCADE,
@@ -197,40 +188,6 @@ export function openDb(databases: Databases): Database {
       detail TEXT NOT NULL
     )`,
     "CREATE INDEX audit_by_entity ON audit (entity_id, at)",
-
-    // Starting data: one company, its cash account and a chart of categories.
-    "INSERT INTO companies (id, name, cnpj, created_at) VALUES ('co_principal', 'Empresa principal', '', 0)",
-    "INSERT INTO accounts (id, company_id, name, bank, opening_cents, opening_date, created_at) VALUES ('ac_caixa', 'co_principal', 'Caixa', '', 0, '2000-01-01', 0)",
-    `INSERT INTO categories (id, kind, name, dre_group, created_at) VALUES ${SEED_CATEGORIES.map(([id, kind, name, group]) => `('${id}', '${kind}', '${name}', '${group}', 0)`).join(", ")}`,
-
-    // The old entries become bills. Their free-text categories become categories.
-    `INSERT INTO categories (id, kind, name, dre_group, created_at)
-      SELECT ${NEW_ID("cat_")}, k, category, CASE k WHEN 'receber' THEN 'receita_bruta' ELSE 'despesas_administrativas' END, 0
-      FROM (SELECT CASE kind WHEN 'receita' THEN 'receber' ELSE 'pagar' END AS k, MIN(category) AS category FROM entries GROUP BY k, lower(category)) AS old
-      WHERE NOT EXISTS (SELECT 1 FROM categories c WHERE c.kind = old.k AND c.name = old.category COLLATE NOCASE)`,
-    `INSERT INTO titles (id, kind, company_id, category_id, description, amount_cents, issue_date, due_date,
-        approved_by, approved_at, paid_date, paid_cents, account_id, paid_by, created_by, created_at, updated_by, updated_at)
-      SELECT e.id, k, 'co_principal',
-        (SELECT c.id FROM categories c WHERE c.kind = k AND c.name = e.category COLLATE NOCASE LIMIT 1),
-        e.description, e.amount_cents, e.date, e.date,
-        e.created_by, e.created_at,
-        CASE e.paid WHEN 1 THEN e.date END, CASE e.paid WHEN 1 THEN e.amount_cents END,
-        CASE e.paid WHEN 1 THEN 'ac_caixa' END, CASE e.paid WHEN 1 THEN e.updated_by END,
-        e.created_by, e.created_at, e.updated_by, e.updated_at
-      FROM (SELECT *, CASE kind WHEN 'receita' THEN 'receber' ELSE 'pagar' END AS k FROM entries) AS e`,
-
-    // Payments with interest and fines ("juros e multa") or a discount. The amount of a
-    // paid bill is what it settled; paid_cents is what moved in the bank:
-    // amount_cents + interest_cents − discount_cents.
-    "ALTER TABLE titles ADD COLUMN interest_cents INTEGER NOT NULL DEFAULT 0",
-    "ALTER TABLE titles ADD COLUMN discount_cents INTEGER NOT NULL DEFAULT 0",
-    // A partial payment splits a bill: what is left becomes a new bill pointing back at it.
-    "ALTER TABLE titles ADD COLUMN split_from TEXT",
-    "CREATE INDEX titles_by_split ON titles (split_from)",
-    // The barcode of a "boleto" (the "linha digitável"), digits only.
-    "ALTER TABLE titles ADD COLUMN barcode TEXT NOT NULL DEFAULT ''",
-    // Month closing: nothing dated up to this day may change in this company.
-    "ALTER TABLE companies ADD COLUMN closed_until TEXT",
     // Files attached to a bill (the boleto, the invoice, the receipt), kept in pieces
     // of at most 1 MB because a database row holds at most 2 MB.
     `CREATE TABLE attachments (
@@ -271,5 +228,10 @@ export function openDb(databases: Databases): Database {
       last_result TEXT NOT NULL DEFAULT ''
     )`,
     "INSERT INTO email_settings (id) VALUES (1)",
+
+    // Starting data: one company, its cash account and a chart of categories.
+    "INSERT INTO companies (id, name, cnpj, created_at) VALUES ('co_main', 'Main company', '', 0)",
+    "INSERT INTO accounts (id, company_id, name, bank, opening_cents, opening_date, created_at) VALUES ('ac_cash', 'co_main', 'Cash', '', 0, '2000-01-01', 0)",
+    `INSERT INTO categories (id, kind, name, statement_group, created_at) VALUES ${SEED_CATEGORIES.map(([id, kind, name, group]) => `(${sql(id)}, ${sql(kind)}, ${sql(name)}, ${sql(group)}, 0)`).join(", ")}`,
   ]);
 }

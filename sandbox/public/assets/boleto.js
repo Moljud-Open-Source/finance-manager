@@ -1,4 +1,4 @@
-// Reads the "linha digitável" of a boleto (47 digits), of a utility bill or tax
+// Reads the barcode line ("linha digitável") of a boleto (47 digits), of a utility bill or tax
 // (48 digits, starting with 8), or the 44 digits of the barcode itself. It finds
 // the amount and, for bank boletos, the due date, and checks the verification
 // digits so a typo is caught before it becomes a wrong payment.

@@ -16,11 +16,11 @@ import { reportRoutes } from "./reports.ts";
 import { titleRoutes } from "./titles.ts";
 
 /**
- * Moljud Financeiro: the finance of a company, or of a group of companies (one per CNPJ).
+ * Finance Manager: the finances of a company, or of a group of companies (one per CNPJ).
  *
  * It keeps no users of its own. People sign in at Chancela, the organization's user
  * directory, and props there decide what they may do here: `role` and the flags
- * `finance.readAll`, `finance.editAll` and `finance.approve`. How to set it up is in LEIAME.md.
+ * `finance.readAll`, `finance.editAll` and `finance.approve`. How to set it up is in the README.
  *
  *   chancela.ts     the only file that talks to Chancela
  *   auth.ts         who is making a request (cookie or API token) and what they may do
@@ -32,11 +32,12 @@ import { titleRoutes } from "./titles.ts";
  *   import.ts       bills imported from a spreadsheet
  *   closing.ts      month closing: nothing up to the closing date may change
  *   reconcile.ts    bank statements (OFX) and reconciliation
- *   reports.ts      dashboard, cash flow, income statement (DRE), cost centers, transfers
- *   planning.ts     overdue report ("inadimplência") and budget ("orçamento")
+ *   reports.ts      dashboard, cash flow, income statement, cost centers, transfers
+ *   planning.ts     overdue receivables (aging) and budget
  *   email.ts        the daily e-mail with due dates, sent through Resend
  *   demo.ts         example data, loaded and removed with one button
  *   pages.ts        HTML with security headers; `/` is also the sign-in
+ *   label.ts        the brand, read from public/label/
  */
 export default function main({ server, databases, secrets, http, cron }: Deps) {
   const ctx: Ctx = { db: openDb(databases), secrets, http };
@@ -53,5 +54,5 @@ export default function main({ server, databases, secrets, http, cron }: Deps) {
   emailRoutes(server, ctx, cron);
   demoRoutes(server, ctx);
   pageRoutes(server, ctx);
-  server.route("*", "/api/*", () => fail(404, "NOT_FOUND", "Rota não encontrada."));
+  server.route("*", "/api/*", () => fail(404, "NOT_FOUND", "Route not found."));
 }

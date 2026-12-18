@@ -1,9 +1,9 @@
-// The income statement (DRE) of a year, month by month, with each line's categories.
+// The income statement ("DRE" in Brazil) of a year, month by month, with each line's categories.
 
 import { fill, h, icon } from "/assets/ui.js";
 import { call, downloadCsv, empty, MONTHS, options, state, today, toolbar } from "/assets/shared.js";
 
-const f = { year: Number(today().slice(0, 4)), regime: "competencia", costCenter: "", open: new Set() };
+const f = { year: Number(today().slice(0, 4)), basis: "accrual", costCenter: "", open: new Set() };
 
 export async function render(root) {
   const body = h("div");
@@ -11,19 +11,19 @@ export async function render(root) {
   const years = [];
   for (let y = Number(today().slice(0, 4)) + 1; y >= 2015; y--) years.push({ id: String(y), name: String(y) });
   fill(root, toolbar(
-    h("select", { class: "sel", ariaLabel: "Ano", onchange: set("year") }, options(years, String(f.year))),
-    h("select", { class: "sel", ariaLabel: "Regime", onchange: set("regime") },
-      h("option", { value: "competencia", selected: f.regime === "competencia" }, "Regime de competência"),
-      h("option", { value: "caixa", selected: f.regime === "caixa" }, "Regime de caixa")),
-    state.boot.costCenters.length ? h("select", { class: "sel", ariaLabel: "Centro de custo", onchange: set("costCenter") },
-      options([{ id: "none", name: "Sem centro de custo" }, ...state.boot.costCenters], f.costCenter, "Todos os centros de custo")) : null,
+    h("select", { class: "sel", ariaLabel: "Year", onchange: set("year") }, options(years, String(f.year))),
+    h("select", { class: "sel", ariaLabel: "Basis", onchange: set("basis") },
+      h("option", { value: "accrual", selected: f.basis === "accrual" }, "Accrual basis"),
+      h("option", { value: "cash", selected: f.basis === "cash" }, "Cash basis")),
+    state.boot.costCenters.length ? h("select", { class: "sel", ariaLabel: "Cost center", onchange: set("costCenter") },
+      options([{ id: "none", name: "No cost center" }, ...state.boot.costCenters], f.costCenter, "All cost centers")) : null,
     h("span", { class: "grow" }),
-    h("button", { class: "btn sm", type: "button", onclick: () => exportCsv() }, icon("download"), "Exportar")), body);
+    h("button", { class: "btn sm", type: "button", onclick: () => exportCsv() }, icon("download"), "Export")), body);
 
   let data;
   async function load() {
-    data = await call("GET", `/api/dre?year=${f.year}&regime=${f.regime}${state.company ? `&company=${state.company}` : ""}${f.costCenter ? `&costCenter=${f.costCenter}` : ""}`);
-    if (!data) return fill(body, empty("Não foi possível montar o DRE."));
+    data = await call("GET", `/api/income-statement?year=${f.year}&basis=${f.basis}${state.company ? `&company=${state.company}` : ""}${f.costCenter ? `&costCenter=${f.costCenter}` : ""}`);
+    if (!data) return fill(body, empty("The income statement could not be built."));
     const money = (cents) => (cents ? (cents / 100).toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : "—");
     const rows = [];
     const lineRow = (line) => {
@@ -38,22 +38,22 @@ export async function render(root) {
       }
     };
     data.lines.forEach(lineRow);
-    rows.push(h("tr", { class: "margin" }, h("th", { scope: "row", class: "lbl" }, "Margem líquida"), data.marginPercent.map((p) => h("td", { class: "num" }, p === null ? "—" : `${p.toLocaleString("pt-BR")}%`)),
+    rows.push(h("tr", { class: "margin" }, h("th", { scope: "row", class: "lbl" }, "Net margin"), data.marginPercent.map((p) => h("td", { class: "num" }, p === null ? "—" : `${p.toLocaleString("pt-BR")}%`)),
       h("td", { class: "num" }, (() => { const g = data.lines[0].total; const n = data.lines.at(-1).total; return g ? `${(Math.round((n / g) * 1000) / 10).toLocaleString("pt-BR")}%` : "—"; })())));
-    rows.push(h("tr", { class: "gap" }, h("th", { colSpan: 14, class: "lbl" }, "Fora do DRE (movimentam o caixa, mas não são resultado)")));
+    rows.push(h("tr", { class: "gap" }, h("th", { colSpan: 14, class: "lbl" }, "Outside the income statement (they move cash but are not results)")));
     data.outside.forEach(lineRow);
     fill(body, h("div", { class: "card flush" }, h("div", { class: "scroll" }, h("table", { class: "dre" },
-      h("thead", null, h("tr", null, h("th", { class: "lbl" }, `${f.year} · em R$`), MONTHS.map((m) => h("th", { class: "num" }, m)), h("th", { class: "num" }, "Total"))),
+      h("thead", null, h("tr", null, h("th", { class: "lbl" }, `${f.year} · in R$`), MONTHS.map((m) => h("th", { class: "num" }, m)), h("th", { class: "num" }, "Total"))),
       h("tbody", null, rows)))),
-      h("p", { class: "note" }, f.regime === "competencia"
-        ? "Competência: cada conta entra no mês da data de competência, paga ou não. Contas canceladas não entram."
-        : "Caixa: cada conta entra no mês em que foi paga ou recebida, pelo valor pago."));
+      h("p", { class: "note" }, f.basis === "accrual"
+        ? "Accrual: each bill counts in the month of its accrual date, paid or not. Canceled bills do not count."
+        : "Cash: each bill counts in the month it was paid or received, for the amount paid."));
   }
   function exportCsv() {
     if (!data) return;
     const lines = [...data.lines, ...data.outside].flatMap((line) => [[line.label, ...line.values.map((c) => c / 100), line.total / 100],
       ...(line.categories ?? []).map((cat) => [`   ${cat.name}`, ...cat.values.map((c) => c / 100), cat.total / 100])]);
-    downloadCsv(`dre-${f.year}.csv`, ["Linha", ...MONTHS, "Total"], lines);
+    downloadCsv(`income-statement-${f.year}.csv`, ["Line", ...MONTHS, "Total"], lines);
   }
   await load();
 }

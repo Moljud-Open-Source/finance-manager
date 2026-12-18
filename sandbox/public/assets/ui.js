@@ -3,7 +3,7 @@
 
 export const $ = (id) => document.getElementById(id);
 
-/** h("button", { class: "btn", onclick: fn }, "Salvar") */
+/** h("button", { class: "btn", onclick: fn }, "Save") */
 export function h(tag, attrs, ...children) {
   const el = document.createElement(tag);
   for (const [key, value] of Object.entries(attrs || {})) {
@@ -74,13 +74,13 @@ export async function api(method, path, body, headers = {}) {
     const data = response.status === 204 ? null : await response.json().catch(() => null);
     return { status: response.status, ok: response.ok, data, error: data && data.error ? data.error : null };
   } catch {
-    return { status: 0, ok: false, data: null, error: { code: "NETWORK", message: "Sem conexão com o servidor." } };
+    return { status: 0, ok: false, data: null, error: { code: "NETWORK", message: "No connection to the server." } };
   }
 }
 
 /** The message to show for a failed call, including the first field message. */
 export function problem(result) {
-  if (!result.error) return "Algo deu errado. Tente de novo.";
+  if (!result.error) return "Something went wrong. Try again.";
   const fields = result.error.fields ? Object.values(result.error.fields) : [];
   return fields.length > 0 ? fields[0] : result.error.message;
 }

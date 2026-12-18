@@ -3,7 +3,7 @@ import type { Server } from "../deps/server.ts";
 import { signedIn } from "./auth.ts";
 import { addDays, audit, brl, marks, Reader, today, validDate } from "./check.ts";
 import { closedProblem, closings } from "./closing.ts";
-import { DRE_GROUPS } from "./db.ts";
+import { STATEMENT_GROUPS } from "./db.ts";
 import { hasDemo } from "./demo.ts";
 import type { Ctx } from "./http.ts";
 import { empty, fail, json, readBody } from "./http.ts";
@@ -11,7 +11,7 @@ import { randomId } from "./ids.ts";
 import { shownTitle, TITLE_SELECT, type TitleRow } from "./titles.ts";
 
 // What the money says: account balances, the dashboard, the cash flow (what was
-// paid plus what is still due), the income statement (DRE) and the result of each
+// paid plus what is still due), the income statement and the result of each
 // cost center. Also the transfers between accounts, which move money without
 // being income or expense.
 
@@ -30,7 +30,7 @@ export async function balances(ctx: Ctx, accounts: Account[], date: string): Pro
   if (accounts.length === 0) return out;
   const ids = accounts.map((item) => item.id);
   const [paid, incoming, outgoing] = await ctx.db.batch([
-    [`SELECT t.account_id AS id, SUM(CASE t.kind WHEN 'receber' THEN t.paid_cents ELSE -t.paid_cents END) AS cents
+    [`SELECT t.account_id AS id, SUM(CASE t.kind WHEN 'receivable' THEN t.paid_cents ELSE -t.paid_cents END) AS cents
       FROM titles t JOIN accounts a ON a.id = t.account_id
       WHERE t.account_id IN (${marks(ids.length)}) AND t.paid_date IS NOT NULL AND t.canceled = 0 AND t.paid_date >= a.opening_date AND t.paid_date <= ?
       GROUP BY t.account_id`, ...ids, date],
@@ -80,7 +80,7 @@ export async function cashflow(ctx: Ctx, options: { company: string | null; acco
   for (const row of paid) {
     const target = rows.get(key(row.date as string));
     if (!target) continue;
-    if (row.kind === "receber") target.inRealized += row.cents as number;
+    if (row.kind === "receivable") target.inRealized += row.cents as number;
     else target.outRealized += row.cents as number;
   }
   for (const row of moved) {
@@ -95,7 +95,7 @@ export async function cashflow(ctx: Ctx, options: { company: string | null; acco
     const date = (row.date as string) < now ? now : (row.date as string);
     const target = date >= from ? rows.get(key(date)) : undefined;
     if (!target) continue;
-    if (row.kind === "receber") target.inPlanned += row.cents as number;
+    if (row.kind === "receivable") target.inPlanned += row.cents as number;
     else target.outPlanned += row.cents as number;
   }
   let balance = opening;
@@ -108,27 +108,28 @@ export async function cashflow(ctx: Ctx, options: { company: string | null; acco
 }
 
 const STATEMENT = [
-  { key: "receita_bruta", sign: 1 },
-  { key: "deducoes", sign: -1 },
-  { total: "receita_liquida", label: "Receita líquida" },
-  { key: "custos", sign: -1 },
-  { total: "lucro_bruto", label: "Lucro bruto" },
-  { key: "despesas_pessoal", sign: -1 },
-  { key: "despesas_administrativas", sign: -1 },
-  { key: "despesas_comerciais", sign: -1 },
-  { total: "resultado_operacional", label: "Resultado operacional (EBITDA)" },
-  { key: "receita_financeira", sign: 1 },
-  { key: "despesa_financeira", sign: -1 },
-  { key: "outras_receitas", sign: 1 },
-  { key: "outras_despesas", sign: -1 },
-  { total: "resultado_antes_ir", label: "Resultado antes do IR e CSLL" },
-  { key: "impostos_lucro", sign: -1 },
-  { total: "lucro_liquido", label: "Lucro líquido" },
+  { key: "gross_revenue", sign: 1 },
+  { key: "deductions", sign: -1 },
+  { total: "net_revenue", label: "Net revenue" },
+  { key: "costs", sign: -1 },
+  { total: "gross_profit", label: "Gross profit" },
+  { key: "personnel", sign: -1 },
+  { key: "administrative", sign: -1 },
+  { key: "selling", sign: -1 },
+  { total: "operating_result", label: "Operating result (EBITDA)" },
+  { key: "financial_income", sign: 1 },
+  { key: "financial_expenses", sign: -1 },
+  { key: "other_income", sign: 1 },
+  { key: "other_expenses", sign: -1 },
+  { total: "result_before_tax", label: "Result before IRPJ and CSLL" },
+  { key: "income_tax", sign: -1 },
+  { total: "net_profit", label: "Net profit" },
 ] as const;
 
-const OUTSIDE = ["investimentos", "retiradas", "aportes"] as const;
+const OUTSIDE = ["investments", "distributions", "contributions"] as const;
 
-type Regime = "competencia" | "caixa";
+/** Accrual: by the accrual date of the bill. Cash: by the day it was paid. */
+type Basis = "accrual" | "cash";
 
 /** "SUM(amount × share)" pieces for one cost center filter: all, none, or one. */
 function centerFilter(center: string | null): { join: string; factor: string; where: string; params: SqlParam[] } {
@@ -138,26 +139,26 @@ function centerFilter(center: string | null): { join: string; factor: string; wh
 }
 
 /**
- * Where interest, fines and discounts of payments go in the DRE: they are financial
- * results, apart from the category of the bill, in the month they were paid.
+ * Where interest, fines and discounts of payments go in the income statement: they are
+ * financial results, apart from the category of the bill, in the month they were paid.
  */
 const FINANCIAL = {
-  pagar: { interest: ["despesa_financeira", "_juros_pagos", "Juros e multas pagos"], discount: ["receita_financeira", "_descontos_obtidos", "Descontos obtidos"] },
-  receber: { interest: ["receita_financeira", "_juros_recebidos", "Juros e multas recebidos"], discount: ["despesa_financeira", "_descontos_concedidos", "Descontos concedidos"] },
+  payable: { interest: ["financial_expenses", "_interest_paid", "Interest and fines paid"], discount: ["financial_income", "_discounts_obtained", "Discounts obtained"] },
+  receivable: { interest: ["financial_income", "_interest_received", "Interest and fines received"], discount: ["financial_expenses", "_discounts_given", "Discounts given"] },
 } as const;
 
 /** The income statement of a year, month by month. */
-async function dre(ctx: Ctx, options: { company: string | null; year: number; regime: Regime; center: string | null }) {
-  const { company, year, regime, center } = options;
-  const date = regime === "caixa" ? "t.paid_date" : "t.issue_date";
+async function incomeStatement(ctx: Ctx, options: { company: string | null; year: number; basis: Basis; center: string | null }) {
+  const { company, year, basis, center } = options;
+  const date = basis === "cash" ? "t.paid_date" : "t.issue_date";
   // By cash, a category gets what the payment settled of the bill; interest and discounts go apart.
-  const value = regime === "caixa" ? "(t.paid_cents - t.interest_cents + t.discount_cents)" : "t.amount_cents";
+  const value = basis === "cash" ? "(t.paid_cents - t.interest_cents + t.discount_cents)" : "t.amount_cents";
   const filter = centerFilter(center);
   const companyParams = company ? [company] : [];
   const [rows, financial] = await ctx.db.batch([
-    [`SELECT CAST(substr(${date}, 6, 2) AS INTEGER) AS month, cat.id, cat.name, cat.dre_group AS grp, SUM(${value} * ${filter.factor}) AS cents
+    [`SELECT CAST(substr(${date}, 6, 2) AS INTEGER) AS month, cat.id, cat.name, cat.statement_group AS grp, SUM(${value} * ${filter.factor}) AS cents
       FROM titles t JOIN categories cat ON cat.id = t.category_id ${filter.join}
-      WHERE t.canceled = 0 AND ${date} >= ? AND ${date} <= ? ${regime === "caixa" ? "AND t.paid_date IS NOT NULL" : ""}
+      WHERE t.canceled = 0 AND ${date} >= ? AND ${date} <= ? ${basis === "cash" ? "AND t.paid_date IS NOT NULL" : ""}
         ${company ? "AND t.company_id = ?" : ""} ${filter.where}
       GROUP BY month, cat.id ORDER BY cat.name COLLATE NOCASE`,
       ...filter.params, `${year}-01-01`, `${year}-12-31`, ...companyParams],
@@ -170,7 +171,7 @@ async function dre(ctx: Ctx, options: { company: string | null; year: number; re
   ]);
   const zero = () => Array(12).fill(0) as number[];
   const groups = new Map<string, { values: number[]; categories: Map<string, { id: string; name: string; values: number[] }> }>();
-  for (const item of DRE_GROUPS) groups.set(item.key, { values: zero(), categories: new Map() });
+  for (const item of STATEMENT_GROUPS) groups.set(item.key, { values: zero(), categories: new Map() });
   const put = (key: string, id: string, name: string, month: number, amount: number) => {
     const group = groups.get(key);
     const cents = Math.round(amount);
@@ -182,11 +183,11 @@ async function dre(ctx: Ctx, options: { company: string | null; year: number; re
   };
   for (const row of rows) put(row.grp as string, row.id as string, row.name as string, row.month as number, row.cents as number);
   for (const row of financial) {
-    const where = FINANCIAL[row.kind as "pagar" | "receber"];
+    const where = FINANCIAL[row.kind as "payable" | "receivable"];
     put(where.interest[0], where.interest[1], where.interest[2], row.month as number, row.interest as number);
     put(where.discount[0], where.discount[1], where.discount[2], row.month as number, row.discount as number);
   }
-  const label = (key: string) => DRE_GROUPS.find((item) => item.key === key)!.label;
+  const label = (key: string) => STATEMENT_GROUPS.find((item) => item.key === key)!.label;
   const line = (key: string, sign: number) => {
     const group = groups.get(key)!;
     return {
@@ -205,10 +206,10 @@ async function dre(ctx: Ctx, options: { company: string | null; year: number; re
       lines.push({ key: item.total, type: "total", label: item.label, values: [...running], total: running.reduce((a, b) => a + b, 0) });
     }
   }
-  const gross = groups.get("receita_bruta")!.values;
+  const gross = groups.get("gross_revenue")!.values;
   return {
-    year, regime, lines,
-    outside: OUTSIDE.map((key) => line(key, DRE_GROUPS.find((item) => item.key === key)!.kind === "receber" ? 1 : -1)),
+    year, basis, lines,
+    outside: OUTSIDE.map((key) => line(key, STATEMENT_GROUPS.find((item) => item.key === key)!.kind === "receivable" ? 1 : -1)),
     marginPercent: running.map((cents, index) => (gross[index] ? Math.round((cents / gross[index]) * 1000) / 10 : null)),
   };
 }
@@ -233,14 +234,14 @@ export function reportRoutes(server: Server, ctx: Ctx): void {
     const month = now.slice(0, 7);
     const [summary, realized, upcoming, unreconciled] = await db.batch([
       [`SELECT t.kind,
-          SUM(CASE WHEN t.due_date < ? AND NOT (t.kind = 'pagar' AND t.approved_by IS NULL) THEN t.amount_cents ELSE 0 END) AS overdue,
-          SUM(CASE WHEN t.due_date < ? AND NOT (t.kind = 'pagar' AND t.approved_by IS NULL) THEN 1 ELSE 0 END) AS overdue_count,
+          SUM(CASE WHEN t.due_date < ? AND NOT (t.kind = 'payable' AND t.approved_by IS NULL) THEN t.amount_cents ELSE 0 END) AS overdue,
+          SUM(CASE WHEN t.due_date < ? AND NOT (t.kind = 'payable' AND t.approved_by IS NULL) THEN 1 ELSE 0 END) AS overdue_count,
           SUM(CASE WHEN t.due_date = ? THEN t.amount_cents ELSE 0 END) AS today,
           SUM(CASE WHEN t.due_date = ? THEN 1 ELSE 0 END) AS today_count,
           SUM(CASE WHEN t.due_date > ? AND t.due_date <= ? THEN t.amount_cents ELSE 0 END) AS week,
           SUM(CASE WHEN t.due_date > ? AND t.due_date <= ? THEN 1 ELSE 0 END) AS week_count,
-          SUM(CASE WHEN t.kind = 'pagar' AND t.approved_by IS NULL THEN t.amount_cents ELSE 0 END) AS awaiting,
-          SUM(CASE WHEN t.kind = 'pagar' AND t.approved_by IS NULL THEN 1 ELSE 0 END) AS awaiting_count,
+          SUM(CASE WHEN t.kind = 'payable' AND t.approved_by IS NULL THEN t.amount_cents ELSE 0 END) AS awaiting,
+          SUM(CASE WHEN t.kind = 'payable' AND t.approved_by IS NULL THEN 1 ELSE 0 END) AS awaiting_count,
           SUM(t.amount_cents) AS open
         FROM titles t WHERE t.paid_date IS NULL AND t.canceled = 0 ${companyClause} GROUP BY t.kind`,
         now, now, now, now, now, week, now, week, ...companyParams],
@@ -263,11 +264,11 @@ export function reportRoutes(server: Server, ctx: Ctx): void {
       today: now,
       accounts: accounts.map((item) => ({ id: item.id, name: item.name, companyId: item.company_id, balanceCents: balance.get(item.id) ?? 0 })),
       totalCents: [...balance.values()].reduce((sum, value) => sum + value, 0),
-      payable: side("pagar"),
-      receivable: side("receber"),
+      payable: side("payable"),
+      receivable: side("receivable"),
       month: {
-        incomeCents: (realized.find((item) => item.kind === "receber")?.cents as number) ?? 0,
-        expenseCents: (realized.find((item) => item.kind === "pagar")?.cents as number) ?? 0,
+        incomeCents: (realized.find((item) => item.kind === "receivable")?.cents as number) ?? 0,
+        expenseCents: (realized.find((item) => item.kind === "payable")?.cents as number) ?? 0,
       },
       upcoming: (upcoming as TitleRow[]).map((row) => shownTitle(row, now)),
       unreconciled: unreconciled[0].n,
@@ -282,37 +283,37 @@ export function reportRoutes(server: Server, ctx: Ctx): void {
     const from = params.get("from") ?? "";
     const to = params.get("to") ?? "";
     const group = params.get("group") === "month" ? "month" : "day";
-    if (!validDate(from) || !validDate(to) || from > to) return fail(400, "INVALID_DATES", "Escolha um período válido.");
+    if (!validDate(from) || !validDate(to) || from > to) return fail(400, "INVALID_DATES", "Choose a valid period.");
     const days = (Date.parse(to) - Date.parse(from)) / 86_400_000;
-    if (group === "day" && days > 370) return fail(400, "TOO_LONG", "Por dia, escolha um período de até um ano. Para períodos maiores, veja por mês.");
-    if (days > 366 * 5) return fail(400, "TOO_LONG", "Escolha um período de até cinco anos.");
+    if (group === "day" && days > 370) return fail(400, "TOO_LONG", "By day, choose a period of up to one year. For longer periods, view by month.");
+    if (days > 366 * 5) return fail(400, "TOO_LONG", "Choose a period of up to five years.");
     return json(await cashflow(ctx, { company, account, from, to, group }));
   }));
 
-  server.route("GET", "/api/dre", signedIn(ctx, async (request) => {
+  server.route("GET", "/api/income-statement", signedIn(ctx, async (request) => {
     const params = new URL(request.url).searchParams;
     const year = Number(params.get("year") ?? today().slice(0, 4));
-    if (!Number.isInteger(year) || year < 2000 || year > 2100) return fail(400, "INVALID_YEAR", "Escolha um ano válido.");
-    const regime = params.get("regime") === "caixa" ? "caixa" : "competencia";
-    return json(await dre(ctx, { company: params.get("company") || null, year, regime, center: params.get("costCenter") || null }));
+    if (!Number.isInteger(year) || year < 2000 || year > 2100) return fail(400, "INVALID_YEAR", "Choose a valid year.");
+    const basis = params.get("basis") === "cash" ? "cash" : "accrual";
+    return json(await incomeStatement(ctx, { company: params.get("company") || null, year, basis, center: params.get("costCenter") || null }));
   }));
 
-  // Income, expense and result of each cost center in a period. Bills without a split count under "Sem centro de custo".
+  // Income, expense and result of each cost center in a period. Bills without a split count under "No cost center".
   server.route("GET", "/api/cost-center-report", signedIn(ctx, async (request) => {
     const params = new URL(request.url).searchParams;
     const from = params.get("from") ?? "";
     const to = params.get("to") ?? "";
-    if (!validDate(from) || !validDate(to) || from > to) return fail(400, "INVALID_DATES", "Escolha um período válido.");
-    const regime = params.get("regime") === "caixa" ? "caixa" : "competencia";
+    if (!validDate(from) || !validDate(to) || from > to) return fail(400, "INVALID_DATES", "Choose a valid period.");
+    const basis = params.get("basis") === "cash" ? "cash" : "accrual";
     const company = params.get("company") || null;
-    const date = regime === "caixa" ? "t.paid_date" : "t.issue_date";
+    const date = basis === "cash" ? "t.paid_date" : "t.issue_date";
     // What each bill cost or earned, interest and discounts included.
-    const value = regime === "caixa" ? "t.paid_cents" : "(t.amount_cents + t.interest_cents - t.discount_cents)";
+    const value = basis === "cash" ? "t.paid_cents" : "(t.amount_cents + t.interest_cents - t.discount_cents)";
     const rows = await db.query(
       `SELECT al.cost_center_id AS center, t.kind, SUM(${value} * COALESCE(al.share, 10000) / 10000.0) AS cents
        FROM titles t JOIN categories cat ON cat.id = t.category_id LEFT JOIN allocations al ON al.title_id = t.id
-       WHERE t.canceled = 0 AND ${date} >= ? AND ${date} <= ? ${regime === "caixa" ? "AND t.paid_date IS NOT NULL" : ""}
-         AND cat.dre_group NOT IN (${marks(OUTSIDE.length)}) ${company ? "AND t.company_id = ?" : ""}
+       WHERE t.canceled = 0 AND ${date} >= ? AND ${date} <= ? ${basis === "cash" ? "AND t.paid_date IS NOT NULL" : ""}
+         AND cat.statement_group NOT IN (${marks(OUTSIDE.length)}) ${company ? "AND t.company_id = ?" : ""}
        GROUP BY al.cost_center_id, t.kind`,
       from, to, ...OUTSIDE, ...(company ? [company] : []),
     );
@@ -320,7 +321,7 @@ export function reportRoutes(server: Server, ctx: Ctx): void {
     for (const row of rows) {
       const id = (row.center as string | null) ?? "";
       const item = out.get(id) ?? { costCenterId: id || null, incomeCents: 0, expenseCents: 0 };
-      if (row.kind === "receber") item.incomeCents += Math.round(row.cents as number);
+      if (row.kind === "receivable") item.incomeCents += Math.round(row.cents as number);
       else item.expenseCents += Math.round(row.cents as number);
       out.set(id, item);
     }
@@ -345,15 +346,15 @@ export function reportRoutes(server: Server, ctx: Ctx): void {
 
   server.route("POST", "/api/transfers", signedIn(ctx, async (request, user) => {
     const input = new Reader((await readBody(request)) ?? {});
-    const source = input.id("fromAccountId", "Conta de origem");
-    const target = input.id("toAccountId", "Conta de destino");
+    const source = input.id("fromAccountId", "Source account");
+    const target = input.id("toAccountId", "Destination account");
     const amount = input.cents("amountCents");
-    const date = input.date("date", "Data");
-    const description = input.text("description", "Descrição", 200) || "Transferência entre contas";
-    if (source && source === target) input.fail("toAccountId", "Escolha uma conta diferente da de origem.");
-    if (!input.ok) return fail(422, "INVALID_FIELDS", "Confira os campos da transferência.", input.fields);
+    const date = input.date("date", "Date");
+    const description = input.text("description", "Description", 200) || "Transfer between accounts";
+    if (source && source === target) input.fail("toAccountId", "Choose an account other than the source.");
+    if (!input.ok) return fail(422, "INVALID_FIELDS", "Check the fields of the transfer.", input.fields);
     const found = await db.query<{ id: string; name: string; company_id: string }>("SELECT id, name, company_id FROM accounts WHERE id IN (?, ?) AND active = 1", source, target);
-    if (found.length !== 2) return fail(422, "INVALID_FIELDS", "Confira os campos da transferência.", { fromAccountId: "Escolha duas contas ativas." });
+    if (found.length !== 2) return fail(422, "INVALID_FIELDS", "Check the fields of the transfer.", { fromAccountId: "Choose two active accounts." });
     const map = await closings(ctx);
     const closed = found.map((item) => closedProblem(map, item.company_id, date)).find(Boolean);
     if (closed) return fail(409, "PERIOD_CLOSED", closed);
@@ -362,14 +363,14 @@ export function reportRoutes(server: Server, ctx: Ctx): void {
     await db.batch([
       ["INSERT INTO transfers (id, from_account_id, to_account_id, amount_cents, date, description, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
         id, source, target, amount, date, description, user.email, Date.now()],
-      audit(user, "transferiu", "transfers", id, `${brl(amount)} de ${name(source)} para ${name(target)}`),
+      audit(user, "transferred", "transfers", id, `${brl(amount)} from ${name(source)} to ${name(target)}`),
     ]);
     return json({ id }, 201);
   }, "edit"));
 
   server.route("DELETE", "/api/transfers/:id", signedIn(ctx, async (_request, user, { id }) => {
     const [row] = await db.query("SELECT amount_cents, date FROM transfers WHERE id = ?", id);
-    if (!row) return fail(404, "NOT_FOUND", "Transferência não encontrada.");
+    if (!row) return fail(404, "NOT_FOUND", "Transfer not found.");
     const companies = await db.query<{ company_id: string }>(
       "SELECT a.company_id FROM transfers x JOIN accounts a ON a.id IN (x.from_account_id, x.to_account_id) WHERE x.id = ?", id);
     const map = await closings(ctx);
@@ -378,7 +379,7 @@ export function reportRoutes(server: Server, ctx: Ctx): void {
     await db.batch([
       ["UPDATE bank_lines SET transfer_id = NULL WHERE transfer_id = ?", id],
       ["DELETE FROM transfers WHERE id = ?", id],
-      audit(user, "excluiu", "transfers", id, `transferência de ${brl(row.amount_cents as number)}`),
+      audit(user, "deleted", "transfers", id, `transfer of ${brl(row.amount_cents as number)}`),
     ]);
     return empty();
   }, "approve"));

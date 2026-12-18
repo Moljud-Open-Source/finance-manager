@@ -25,7 +25,7 @@ export function remember(key, value) {
 
 const money = new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" });
 export const brl = (cents) => money.format((cents || 0) / 100);
-const short = new Intl.NumberFormat("pt-BR", { notation: "compact", maximumFractionDigits: 1 });
+const short = new Intl.NumberFormat("en", { notation: "compact", maximumFractionDigits: 1 });
 export const brlShort = (cents) => `R$ ${short.format((cents || 0) / 100)}`;
 
 /** "1.234,56", "1234.56" or "R$ 12" as cents; null when it is not an amount. */
@@ -62,9 +62,9 @@ export function shiftMonth(month, by) {
 }
 export const monthName = (month) => {
   const [year, number] = month.split("-").map(Number);
-  return new Date(year, number - 1, 1).toLocaleDateString("pt-BR", { month: "long", year: "numeric" });
+  return new Date(year, number - 1, 1).toLocaleDateString("en-US", { month: "long", year: "numeric" });
 };
-export const MONTHS = ["Jan", "Fev", "Mar", "Abr", "Mai", "Jun", "Jul", "Ago", "Set", "Out", "Nov", "Dez"];
+export const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 export const fmtDate = (date) => (date ? `${date.slice(8, 10)}/${date.slice(5, 7)}/${date.slice(0, 4)}` : "");
 export const fmtDay = (date) => (date ? `${date.slice(8, 10)}/${date.slice(5, 7)}` : "");
 export const fmtDoc = (digits) =>
@@ -77,8 +77,8 @@ export const fmtDoc = (digits) =>
 // `permission` is "read", "edit" (finance.editAll), "approve" (finance.approve) or "admin".
 export const can = (permission) => state.boot !== null && state.boot.me.can[permission] === true;
 /** The tag next to the name: the role, or what the flags give. */
-export const accessLabel = (me) => me.can.admin ? "Administrador"
-  : me.can.edit && me.can.approve ? "Lança e aprova" : me.can.edit ? "Lança" : me.can.approve ? "Aprova" : "Somente leitura";
+export const accessLabel = (me) => me.can.admin ? "Administrator"
+  : me.can.edit && me.can.approve ? "Registers and approves" : me.can.edit ? "Registers" : me.can.approve ? "Approves" : "Read only";
 
 /** Sends a signed-out person back to the front page, which is also the sign-in. */
 export function lostAccess(result) {
@@ -129,14 +129,14 @@ export function options(list, selected, empty) {
   ];
 }
 
-/** A <select> of categories grouped by their DRE line. */
+/** A <select> of categories grouped by their income statement line. */
 export function categorySelect(kind, selected, attrs = {}) {
-  const groups = state.boot.dreGroups.filter((group) => group.kind === kind);
+  const groups = state.boot.statementGroups.filter((group) => group.kind === kind);
   return h("select", attrs,
-    h("option", { value: "" }, "Escolha a categoria"),
+    h("option", { value: "" }, "Choose the category"),
     groups.map((group) => {
-      const items = categoriesFor(kind).filter((item) => item.dreGroup === group.key || item.id === selected);
-      return items.length ? h("optgroup", { label: group.label }, items.filter((item) => item.dreGroup === group.key).map((item) => h("option", { value: item.id, selected: item.id === selected }, item.name))) : null;
+      const items = categoriesFor(kind).filter((item) => item.statementGroup === group.key || item.id === selected);
+      return items.length ? h("optgroup", { label: group.label }, items.filter((item) => item.statementGroup === group.key).map((item) => h("option", { value: item.id, selected: item.id === selected }, item.name))) : null;
     }));
 }
 
@@ -152,14 +152,14 @@ export function openDialog(title, content, wide = false) {
 export const closeDialog = () => dialog.close();
 
 /** A form inside the dialog. `onSubmit(form)` returns an error message to show, or nothing to close. */
-export function formDialog(title, fields, onSubmit, { wide = false, submit = "Salvar", extra = null } = {}) {
+export function formDialog(title, fields, onSubmit, { wide = false, submit = "Save", extra = null } = {}) {
   const error = h("p", { class: "form-error", role: "alert", hidden: true });
   const save = h("button", { class: "btn primary", type: "submit" }, submit);
   const form = h("form", { novalidate: true, class: "dform" },
     fields,
     error,
     h("div", { class: "actions" }, extra, h("span", { class: "grow" }),
-      h("button", { class: "btn", type: "button", onclick: closeDialog }, "Cancelar"), save));
+      h("button", { class: "btn", type: "button", onclick: closeDialog }, "Cancel"), save));
   form.addEventListener("submit", async (event) => {
     event.preventDefault();
     save.disabled = true;
@@ -179,7 +179,7 @@ export function formDialog(title, fields, onSubmit, { wide = false, submit = "Sa
 /** The message of a failed form call, or null when it worked. */
 export async function submit(method, path, body) {
   const result = await api(method, path, body);
-  if (lostAccess(result)) return "Sua sessão terminou.";
+  if (lostAccess(result)) return "Your session has ended.";
   return result.ok ? null : problem(result);
 }
 
@@ -197,7 +197,7 @@ export const row = (...children) => h("div", { class: "row" }, children);
  */
 export async function uploadFile(path, file) {
   let blob = file;
-  let name = file.name || "arquivo";
+  let name = file.name || "file";
   if (/^image\/(jpeg|png|webp)$/.test(file.type) && file.size > 1_500_000) {
     try {
       const smaller = await shrinkImage(file);
@@ -210,7 +210,7 @@ export async function uploadFile(path, file) {
     }
   }
   if (blob.size > 5 * 1024 * 1024) {
-    toast(`"${name}" passa de 5 MB. Envie um PDF ou uma foto menor.`);
+    toast(`"${name}" is over 5 MB. Send a PDF or a smaller photo.`);
     return false;
   }
   try {
@@ -221,12 +221,12 @@ export async function uploadFile(path, file) {
     const data = response.ok ? null : await response.json().catch(() => null);
     if (lostAccess({ status: response.status, error: data?.error })) return false;
     if (!response.ok) {
-      toast(data?.error?.message ?? "Não foi possível anexar o arquivo.");
+      toast(data?.error?.message ?? "The file could not be attached.");
       return false;
     }
     return true;
   } catch {
-    toast("Sem conexão com o servidor.");
+    toast("No connection to the server.");
     return false;
   }
 }
@@ -251,15 +251,15 @@ export function stat(label, value, tone = "", note = null, onclick = null) {
 }
 
 export const STATUS = {
-  aberto: ["A vencer", "st-open"],
-  vencido: ["Vencida", "st-late"],
-  aguardando: ["Aguardando aprovação", "st-wait"],
-  pago: ["Paga", "st-paid"],
-  cancelado: ["Cancelada", "st-cancel"],
+  open: ["Open", "st-open"],
+  overdue: ["Overdue", "st-late"],
+  awaiting: ["Awaiting approval", "st-wait"],
+  paid: ["Paid", "st-paid"],
+  canceled: ["Canceled", "st-cancel"],
 };
 export function statusTag(title) {
   const [label, cls] = STATUS[title.status];
-  return h("span", { class: `badge ${cls}` }, title.kind === "receber" && title.status === "pago" ? "Recebida" : label);
+  return h("span", { class: `badge ${cls}` }, title.kind === "receivable" && title.status === "paid" ? "Received" : label);
 }
 
 export const empty = (text) => h("p", { class: "empty" }, text);

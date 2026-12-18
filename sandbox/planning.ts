@@ -6,23 +6,23 @@ import type { Ctx } from "./http.ts";
 import { fail, json, readBody } from "./http.ts";
 
 // Two reports for planning ahead:
-//   - Overdue ("inadimplência"): who owes, how much and for how long, in age
-//     brackets. The same for bills to pay that are late.
-//   - Budget ("orçamento"): how much each category should earn or spend each month,
-//     next to what it did, by competence date (the same basis as the DRE).
+//   - Aging: who owes, how much and for how long, in age brackets. The same for
+//     bills to pay that are late.
+//   - Budget: how much each category should earn or spend each month, next to what
+//     it did, by accrual date (the same basis as the income statement).
 
 export function planningRoutes(server: Server, ctx: Ctx): void {
   const { db } = ctx;
 
   server.route("GET", "/api/aging", signedIn(ctx, async (request) => {
     const params = new URL(request.url).searchParams;
-    const kind = params.get("kind") === "pagar" ? "pagar" : "receber";
+    const kind = params.get("kind") === "payable" ? "payable" : "receivable";
     const company = params.get("company") || null;
     const now = today();
     const companyClause = company ? "AND t.company_id = ?" : "";
     const companyParams = company ? [company] : [];
     // A bill to pay still waiting for approval is not late money: it is not counted.
-    const awaiting = kind === "pagar" ? "AND t.approved_by IS NOT NULL" : "";
+    const awaiting = kind === "payable" ? "AND t.approved_by IS NOT NULL" : "";
     const age = "(julianday(?) - julianday(t.due_date))";
     const [rows, [upcoming]] = await db.batch([
       [`SELECT t.contact_id AS contact, ct.name, ct.document, ct.email, ct.phone,
@@ -39,7 +39,7 @@ export function planningRoutes(server: Server, ctx: Ctx): void {
         WHERE t.kind = ? AND t.paid_date IS NULL AND t.canceled = 0 AND t.due_date >= ? ${awaiting} ${companyClause}`, kind, now, ...companyParams],
     ]);
     const items = rows.map((row) => ({
-      contactId: row.contact, name: row.name ?? "Sem contato", document: row.document ?? "", email: row.email ?? "", phone: row.phone ?? "",
+      contactId: row.contact, name: row.name ?? "No contact", document: row.document ?? "", email: row.email ?? "", phone: row.phone ?? "",
       count: row.n, totalCents: row.total, oldestDue: row.oldest,
       days: Math.round((Date.parse(now) - Date.parse(row.oldest as string)) / 86_400_000),
       bracketsCents: [row.d30, row.d60, row.d90, row.older],
@@ -52,7 +52,7 @@ export function planningRoutes(server: Server, ctx: Ctx): void {
   server.route("GET", "/api/budget", signedIn(ctx, async (request) => {
     const params = new URL(request.url).searchParams;
     const year = Number(params.get("year") ?? today().slice(0, 4));
-    if (!Number.isInteger(year) || year < 2000 || year > 2100) return fail(400, "INVALID_YEAR", "Escolha um ano válido.");
+    if (!Number.isInteger(year) || year < 2000 || year > 2100) return fail(400, "INVALID_YEAR", "Choose a valid year.");
     const company = params.get("company") || null;
     const companyClause = company ? "AND company_id = ?" : "";
     const companyParams = company ? [company] : [];
@@ -76,20 +76,20 @@ export function planningRoutes(server: Server, ctx: Ctx): void {
   // The budget of one category for a whole year, in one company: twelve amounts.
   server.route("PUT", "/api/budget", signedIn(ctx, async (request, user) => {
     const input = new Reader((await readBody(request)) ?? {});
-    const companyId = input.id("companyId", "Empresa") ?? "";
-    const categoryId = input.id("categoryId", "Categoria") ?? "";
-    const year = input.int("year", 2000, 2100, 0, "Escolha um ano válido.");
+    const companyId = input.id("companyId", "Company") ?? "";
+    const categoryId = input.id("categoryId", "Category") ?? "";
+    const year = input.int("year", 2000, 2100, 0, "Choose a valid year.");
     const months = input.raw("months");
     if (!Array.isArray(months) || months.length !== 12 || !months.every((cents) => Number.isInteger(cents) && cents >= 0 && cents <= MAX_CENTS)) {
-      input.fail("months", "Informe um valor para cada mês (zero quando não houver).");
+      input.fail("months", "Enter an amount for each month (zero when there is none).");
     }
-    if (!input.ok) return fail(422, "INVALID_FIELDS", "Confira o orçamento.", input.fields);
+    if (!input.ok) return fail(422, "INVALID_FIELDS", "Check the budget.", input.fields);
     const [[company], [category]] = await db.batch([
       ["SELECT name FROM companies WHERE id = ?", companyId],
       ["SELECT name FROM categories WHERE id = ?", categoryId],
     ]);
-    if (!company) return fail(422, "INVALID_FIELDS", "Confira o orçamento.", { companyId: "Escolha uma empresa no topo da tela." });
-    if (!category) return fail(422, "INVALID_FIELDS", "Confira o orçamento.", { categoryId: "Essa categoria não existe." });
+    if (!company) return fail(422, "INVALID_FIELDS", "Check the budget.", { companyId: "Choose a company at the top of the screen." });
+    if (!category) return fail(422, "INVALID_FIELDS", "Check the budget.", { categoryId: "That category does not exist." });
     const values = months as number[];
     const total = values.reduce((sum, cents) => sum + cents, 0);
     await db.batch([
@@ -97,7 +97,7 @@ export function planningRoutes(server: Server, ctx: Ctx): void {
       ...values.flatMap((cents, index): [string, ...SqlParam[]][] => cents > 0
         ? [["INSERT INTO budgets (company_id, category_id, month, amount_cents) VALUES (?, ?, ?, ?)", companyId, categoryId, `${year}-${String(index + 1).padStart(2, "0")}`, cents]]
         : []),
-      audit(user, "orçou", "budgets", categoryId, `${category.name} em ${year} (${company.name}): ${brl(total)} no ano`),
+      audit(user, "budgeted", "budgets", categoryId, `${category.name} in ${year} (${company.name}): ${brl(total)} for the year`),
     ]);
     return json({ ok: true });
   }, "approve"));

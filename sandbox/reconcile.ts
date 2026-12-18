@@ -30,7 +30,7 @@ export function parseOfx(text: string): StatementLine[] {
     const date = `${posted[1]}-${posted[2]}-${posted[3]}`;
     const cents = Math.round(value * 100);
     if (!validDate(date) || Math.abs(cents) > MAX_CENTS) return;
-    const memo = (tag("MEMO") || tag("NAME") || "Sem descrição").replace(/&amp;/g, "&").slice(0, 200);
+    const memo = (tag("MEMO") || tag("NAME") || "No description").replace(/&amp;/g, "&").slice(0, 200);
     const fitid = (tag("FITID") || `${date}|${cents}|${memo}|${index}`).slice(0, 120);
     out.push({ fitid, date, amountCents: cents, memo });
   });
@@ -43,7 +43,7 @@ function shownLine(row: LineRow) {
   return {
     id: row.id, accountId: row.account_id, date: row.date, amountCents: row.amount_cents, memo: row.memo,
     titleId: row.title_id, transferId: row.transfer_id, ignored: row.ignored === 1,
-    status: row.title_id || row.transfer_id ? "conciliado" : row.ignored === 1 ? "ignorado" : "pendente",
+    status: row.title_id || row.transfer_id ? "matched" : row.ignored === 1 ? "ignored" : "pending",
   };
 }
 
@@ -53,19 +53,19 @@ async function lineOf(ctx: Ctx, id: string): Promise<(LineRow & { company_id: st
   return row ?? null;
 }
 
-const kindOf = (cents: number) => (cents < 0 ? "pagar" : "receber");
+const kindOf = (cents: number) => (cents < 0 ? "payable" : "receivable");
 
 export function reconcileRoutes(server: Server, ctx: Ctx): void {
   const { db } = ctx;
 
   server.route("POST", "/api/accounts/:id/statement", signedIn(ctx, async (request, user, { id }) => {
     const [account] = await db.query("SELECT id, name FROM accounts WHERE id = ?", id);
-    if (!account) return fail(404, "NOT_FOUND", "Conta bancária não encontrada.");
+    if (!account) return fail(404, "NOT_FOUND", "Bank account not found.");
     const body = await readBody(request);
     const text = typeof body?.ofx === "string" ? body.ofx : "";
     const lines = parseOfx(text);
-    if (lines.length === 0) return fail(422, "INVALID_OFX", "Não encontrei movimentações nesse arquivo. Exporte o extrato do banco no formato OFX (Money/Quicken).");
-    if (lines.length > 3000) return fail(422, "TOO_MANY_LINES", "O arquivo tem mais de 3.000 movimentações. Exporte um período menor.");
+    if (lines.length === 0) return fail(422, "INVALID_OFX", "No transactions were found in that file. Export the bank statement in the OFX format (Money/Quicken).");
+    if (lines.length > 3000) return fail(422, "TOO_MANY_LINES", "The file has more than 3,000 transactions. Export a shorter period.");
     const now = Date.now();
     const results = await db.batch([
       ...lines.map((line): [string, ...SqlParam[]] => [
@@ -75,7 +75,7 @@ export function reconcileRoutes(server: Server, ctx: Ctx): void {
       ]),
     ]);
     const imported = results.filter((rows) => rows.length > 0).length;
-    if (imported > 0) await db.batch([audit(user, "importou extrato", "accounts", id, `${imported} movimentações em ${account.name}`)]);
+    if (imported > 0) await db.batch([audit(user, "imported statement", "accounts", id, `${imported} transactions in ${account.name}`)]);
     return json({ imported, skipped: lines.length - imported });
   }, "edit"));
 
@@ -84,9 +84,9 @@ export function reconcileRoutes(server: Server, ctx: Ctx): void {
     const params = new URL(request.url).searchParams;
     const from = params.get("from") ?? addDays(today(), -60);
     const to = params.get("to") ?? today();
-    if (!validDate(from) || !validDate(to)) return fail(400, "INVALID_DATES", "Escolha um período válido.");
+    if (!validDate(from) || !validDate(to)) return fail(400, "INVALID_DATES", "Choose a valid period.");
     const [account] = await db.query("SELECT id, company_id FROM accounts WHERE id = ?", id);
-    if (!account) return fail(404, "NOT_FOUND", "Conta bancária não encontrada.");
+    if (!account) return fail(404, "NOT_FOUND", "Bank account not found.");
     const [lines, candidates, totals] = await db.batch([
       ["SELECT * FROM bank_lines WHERE account_id = ? AND date >= ? AND date <= ? ORDER BY date DESC, id LIMIT 3000", id, from, to],
       // Bills of this company around the period: open ones, and paid ones from this account not tied to a line yet.
@@ -102,11 +102,11 @@ export function reconcileRoutes(server: Server, ctx: Ctx): void {
     const days = (a: string, b: string) => Math.abs(Date.parse(a) - Date.parse(b)) / 86_400_000;
     const out = (lines as unknown as LineRow[]).map((row) => {
       const line = shownLine(row);
-      if (line.status !== "pendente") return { ...line, suggestions: [] };
+      if (line.status !== "pending") return { ...line, suggestions: [] };
       const kind = kindOf(row.amount_cents);
       const cents = Math.abs(row.amount_cents);
       const suggestions = pool
-        .filter((title) => title.kind === kind && (title.status === "pago" ? title.paidCents === cents && days(title.paidDate!, row.date) <= 10 : title.amountCents === cents && days(title.dueDate, row.date) <= 45))
+        .filter((title) => title.kind === kind && (title.status === "paid" ? title.paidCents === cents && days(title.paidDate!, row.date) <= 10 : title.amountCents === cents && days(title.dueDate, row.date) <= 45))
         .sort((a, b) => days(a.paidDate ?? a.dueDate, row.date) - days(b.paidDate ?? b.dueDate, row.date))
         .slice(0, 3);
       return { ...line, suggestions };
@@ -117,45 +117,45 @@ export function reconcileRoutes(server: Server, ctx: Ctx): void {
   // Ties a line to a bill. An open bill is paid with the line's date, amount and account.
   server.route("POST", "/api/bank-lines/:id/match", signedIn(ctx, async (request, user, { id }) => {
     const input = new Reader((await readBody(request)) ?? {});
-    const titleId = input.id("titleId", "Conta");
-    if (!input.ok || !titleId) return fail(422, "INVALID_FIELDS", "Escolha a conta.", input.fields);
+    const titleId = input.id("titleId", "Bill");
+    if (!input.ok || !titleId) return fail(422, "INVALID_FIELDS", "Choose the bill.", input.fields);
     const line = await lineOf(ctx, id);
-    if (!line) return fail(404, "NOT_FOUND", "Movimentação não encontrada.");
-    if (line.title_id || line.transfer_id) return fail(409, "ALREADY_MATCHED", "Esta movimentação já está conciliada.");
+    if (!line) return fail(404, "NOT_FOUND", "Transaction not found.");
+    if (line.title_id || line.transfer_id) return fail(409, "ALREADY_MATCHED", "This transaction is already reconciled.");
     const [title] = await db.query<TitleRow>(`${TITLE_SELECT} WHERE t.id = ?`, titleId);
-    if (!title) return fail(404, "NOT_FOUND", "Conta não encontrada.");
-    if (title.kind !== kindOf(line.amount_cents)) return fail(409, "WRONG_KIND", line.amount_cents < 0 ? "Uma saída do extrato só concilia com uma conta a pagar." : "Uma entrada do extrato só concilia com uma conta a receber.");
-    if (title.company_id !== line.company_id) return fail(409, "WRONG_COMPANY", "Essa conta é de outra empresa.");
-    if (title.canceled === 1) return fail(409, "CANCELED", "Essa conta está cancelada.");
+    if (!title) return fail(404, "NOT_FOUND", "Bill not found.");
+    if (title.kind !== kindOf(line.amount_cents)) return fail(409, "WRONG_KIND", line.amount_cents < 0 ? "Money that left the account can only be matched with a bill to pay." : "Money that came in can only be matched with a bill to receive.");
+    if (title.company_id !== line.company_id) return fail(409, "WRONG_COMPANY", "That bill belongs to another company.");
+    if (title.canceled === 1) return fail(409, "CANCELED", "That bill is canceled.");
     const closed = title.paid_date ? null : closedProblem(await closings(ctx), line.company_id, line.date);
     if (closed) return fail(409, "PERIOD_CLOSED", closed);
     const statements: [string, ...SqlParam[]][] = [];
     if (title.paid_date) {
-      if (title.account_id !== line.account_id) return fail(409, "OTHER_ACCOUNT", `Essa conta foi paga por outra conta bancária (${title.account_name}).`);
+      if (title.account_id !== line.account_id) return fail(409, "OTHER_ACCOUNT", `That bill was paid from another bank account (${title.account_name}).`);
     } else {
-      if (title.kind === "pagar" && !title.approved_by) {
+      if (title.kind === "payable" && !title.approved_by) {
         // The money already left the bank: the statement is the approval evidence, recorded as such.
         statements.push(["UPDATE titles SET approved_by = ?, approved_at = ? WHERE id = ?", user.email, Date.now(), title.id]);
       }
       statements.push(...payStatements(user, title, line.date, line.account_id, line.account_name, Math.abs(line.amount_cents)));
     }
     statements.push(["UPDATE bank_lines SET title_id = ?, ignored = 0 WHERE id = ?", title.id, id]);
-    statements.push(audit(user, "conciliou", "titles", title.id, `extrato de ${line.date.split("-").reverse().join("/")}: ${line.memo} (${brl(line.amount_cents)})`));
+    statements.push(audit(user, "reconciled", "titles", title.id, `statement of ${line.date.split("-").reverse().join("/")}: ${line.memo} (${brl(line.amount_cents)})`));
     await db.batch(statements);
     return json({ ok: true });
   }, "edit"));
 
-  // Makes a new bill, already paid, from a line that nothing explains (bank fees, a PIX received...).
+  // Makes a new bill, already paid, from a line that nothing explains (bank fees, a Pix received...).
   server.route("POST", "/api/bank-lines/:id/create", signedIn(ctx, async (request, user, { id }) => {
     const input = new Reader((await readBody(request)) ?? {});
-    const categoryId = input.id("categoryId", "Categoria");
-    const contactId = input.id("contactId", "Contato", true);
-    const costCenterId = input.id("costCenterId", "Centro de custo", true);
-    const description = input.text("description", "Descrição", 200);
-    if (!input.ok) return fail(422, "INVALID_FIELDS", "Confira os campos.", input.fields);
+    const categoryId = input.id("categoryId", "Category");
+    const contactId = input.id("contactId", "Contact", true);
+    const costCenterId = input.id("costCenterId", "Cost center", true);
+    const description = input.text("description", "Description", 200);
+    if (!input.ok) return fail(422, "INVALID_FIELDS", "Check the fields.", input.fields);
     const line = await lineOf(ctx, id);
-    if (!line) return fail(404, "NOT_FOUND", "Movimentação não encontrada.");
-    if (line.title_id || line.transfer_id) return fail(409, "ALREADY_MATCHED", "Esta movimentação já está conciliada.");
+    if (!line) return fail(404, "NOT_FOUND", "Transaction not found.");
+    if (line.title_id || line.transfer_id) return fail(409, "ALREADY_MATCHED", "This transaction is already reconciled.");
     const closed = closedProblem(await closings(ctx), line.company_id, line.date);
     if (closed) return fail(409, "PERIOD_CLOSED", closed);
     const kind = kindOf(line.amount_cents);
@@ -164,9 +164,9 @@ export function reconcileRoutes(server: Server, ctx: Ctx): void {
       ["SELECT id FROM cost_centers WHERE id = ?", costCenterId ?? ""],
       ["SELECT id FROM contacts WHERE id = ?", contactId ?? ""],
     ]);
-    if (!category || category.kind !== kind) return fail(422, "INVALID_FIELDS", "Confira os campos.", { categoryId: kind === "pagar" ? "Escolha uma categoria de despesa." : "Escolha uma categoria de receita." });
-    if (costCenterId && !center) return fail(422, "INVALID_FIELDS", "Confira os campos.", { costCenterId: "Esse centro de custo não existe." });
-    if (contactId && !contact) return fail(422, "INVALID_FIELDS", "Confira os campos.", { contactId: "Esse contato não existe." });
+    if (!category || category.kind !== kind) return fail(422, "INVALID_FIELDS", "Check the fields.", { categoryId: kind === "payable" ? "Choose an expense category." : "Choose an income category." });
+    if (costCenterId && !center) return fail(422, "INVALID_FIELDS", "Check the fields.", { costCenterId: "That cost center does not exist." });
+    if (contactId && !contact) return fail(422, "INVALID_FIELDS", "Check the fields.", { contactId: "That contact does not exist." });
     const titleId = randomId("t_");
     const cents = Math.abs(line.amount_cents);
     const now = Date.now();
@@ -175,10 +175,10 @@ export function reconcileRoutes(server: Server, ctx: Ctx): void {
       [`INSERT INTO titles (id, kind, company_id, contact_id, category_id, description, document, notes, amount_cents, issue_date, due_date,
           approved_by, approved_at, created_by, created_at, updated_by, updated_at)
         VALUES (?, ?, ?, ?, ?, ?, '', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-        titleId, kind, line.company_id, contactId, categoryId, name, `Criada a partir do extrato: ${line.memo}`, cents, line.date, line.date,
-        kind === "pagar" ? user.email : null, kind === "pagar" ? now : null, user.email, now, user.email, now],
+        titleId, kind, line.company_id, contactId, categoryId, name, `Created from the bank statement: ${line.memo}`, cents, line.date, line.date,
+        kind === "payable" ? user.email : null, kind === "payable" ? now : null, user.email, now, user.email, now],
       ...(costCenterId ? [["INSERT INTO allocations (title_id, cost_center_id, share) VALUES (?, ?, 10000)", titleId, costCenterId] as [string, ...SqlParam[]]] : []),
-      audit(user, "criou", "titles", titleId, `a partir do extrato: ${name} (${brl(cents)})`),
+      audit(user, "created", "titles", titleId, `from the bank statement: ${name} (${brl(cents)})`),
       ...payStatements(user, { id: titleId, kind, description: name, amount_cents: cents }, line.date, line.account_id, line.account_name, cents),
       ["UPDATE bank_lines SET title_id = ?, ignored = 0 WHERE id = ?", titleId, id],
     ]);
@@ -188,13 +188,13 @@ export function reconcileRoutes(server: Server, ctx: Ctx): void {
   // Ties a line to a transfer between accounts, making one when none is given.
   server.route("POST", "/api/bank-lines/:id/transfer", signedIn(ctx, async (request, user, { id }) => {
     const input = new Reader((await readBody(request)) ?? {});
-    const other = input.id("otherAccountId", "Outra conta");
-    if (!input.ok) return fail(422, "INVALID_FIELDS", "Escolha a outra conta.", input.fields);
+    const other = input.id("otherAccountId", "Other account");
+    if (!input.ok) return fail(422, "INVALID_FIELDS", "Choose the other account.", input.fields);
     const line = await lineOf(ctx, id);
-    if (!line) return fail(404, "NOT_FOUND", "Movimentação não encontrada.");
-    if (line.title_id || line.transfer_id) return fail(409, "ALREADY_MATCHED", "Esta movimentação já está conciliada.");
+    if (!line) return fail(404, "NOT_FOUND", "Transaction not found.");
+    if (line.title_id || line.transfer_id) return fail(409, "ALREADY_MATCHED", "This transaction is already reconciled.");
     const [account] = await db.query("SELECT id, name, company_id FROM accounts WHERE id = ? AND active = 1", other);
-    if (!account || other === line.account_id) return fail(422, "INVALID_FIELDS", "Escolha outra conta ativa.", { otherAccountId: "Escolha outra conta ativa." });
+    if (!account || other === line.account_id) return fail(422, "INVALID_FIELDS", "Choose another active account.", { otherAccountId: "Choose another active account." });
     const map = await closings(ctx);
     const closed = closedProblem(map, line.company_id, line.date) ?? closedProblem(map, account.company_id as string, line.date);
     if (closed) return fail(409, "PERIOD_CLOSED", closed);
@@ -209,7 +209,7 @@ export function reconcileRoutes(server: Server, ctx: Ctx): void {
         transferId, source, target, cents, line.date, line.memo, user.email, Date.now(),
       ] as [string, ...SqlParam[]]]),
       ["UPDATE bank_lines SET transfer_id = ?, ignored = 0 WHERE id = ?", transferId, id],
-      audit(user, "conciliou", "transfers", transferId, `transferência de ${brl(cents)} (${line.memo})`),
+      audit(user, "reconciled", "transfers", transferId, `transfer of ${brl(cents)} (${line.memo})`),
     ]);
     return json({ transferId });
   }, "edit"));
@@ -217,10 +217,10 @@ export function reconcileRoutes(server: Server, ctx: Ctx): void {
   server.route("POST", "/api/bank-lines/:id/ignore", signedIn(ctx, async (request, user, { id }) => {
     const ignored = new Reader((await readBody(request)) ?? {}).bool("ignored", true);
     const line = await lineOf(ctx, id);
-    if (!line) return fail(404, "NOT_FOUND", "Movimentação não encontrada.");
+    if (!line) return fail(404, "NOT_FOUND", "Transaction not found.");
     await db.batch([
       ["UPDATE bank_lines SET ignored = ?, title_id = NULL, transfer_id = NULL WHERE id = ?", ignored, id],
-      audit(user, ignored ? "ignorou" : "desfez a conciliação", "bank_lines", id, `${line.memo} (${brl(line.amount_cents)})`),
+      audit(user, ignored ? "ignored" : "undid reconciliation", "bank_lines", id, `${line.memo} (${brl(line.amount_cents)})`),
     ]);
     return json({ ok: true });
   }, "edit"));

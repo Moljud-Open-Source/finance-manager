@@ -5,7 +5,7 @@ import type { Fields } from "./http.ts";
 // Reading what a request sends. Each reader returns the clean value, or records
 // a message for that field in `fields` and returns a placeholder.
 
-export const MAX_CENTS = 100_000_000_000_00; // R$ 100 bilhões: far below what a whole number can hold exactly
+export const MAX_CENTS = 100_000_000_000_00; // R$ 100 billion: far below what a whole number can hold exactly
 
 export class Reader {
   readonly fields: Fields = {};
@@ -25,19 +25,19 @@ export class Reader {
   text(name: string, label: string, max: number, required = false): string {
     const value = this.body[name];
     if (value !== undefined && value !== null && typeof value !== "string") {
-      this.fields[name] = `${label}: envie um texto.`;
+      this.fields[name] = `${label}: send a text.`;
       return "";
     }
     const clean = typeof value === "string" ? value.trim() : "";
-    if (required && clean === "") this.fields[name] = `Preencha ${label.toLowerCase()}.`;
-    else if (clean.length > max) this.fields[name] = `${label} tem até ${max} caracteres.`;
+    if (required && clean === "") this.fields[name] = `Fill in the ${label.toLowerCase()}.`;
+    else if (clean.length > max) this.fields[name] = `${label} has at most ${max} characters.`;
     return clean;
   }
 
-  cents(name: string, label = "Valor", allowZero = false): number {
+  cents(name: string, label = "Amount", allowZero = false): number {
     const value = this.body[name];
     if (!Number.isInteger(value) || (value as number) < (allowZero ? 0 : 1) || (value as number) > MAX_CENTS) {
-      this.fields[name] = `${label}: informe um valor ${allowZero ? "válido" : "maior que zero"}.`;
+      this.fields[name] = `${label}: enter ${allowZero ? "a valid amount" : "an amount greater than zero"}.`;
       return 0;
     }
     return value as number;
@@ -47,7 +47,7 @@ export class Reader {
   signedCents(name: string, label: string): number {
     const value = this.body[name] ?? 0;
     if (!Number.isInteger(value) || Math.abs(value as number) > MAX_CENTS) {
-      this.fields[name] = `${label}: informe um valor válido.`;
+      this.fields[name] = `${label}: enter a valid amount.`;
       return 0;
     }
     return value as number;
@@ -56,7 +56,7 @@ export class Reader {
   date(name: string, label: string): string {
     const value = this.body[name];
     if (!validDate(value)) {
-      this.fields[name] = `${label}: informe uma data válida.`;
+      this.fields[name] = `${label}: enter a valid date.`;
       return "";
     }
     return value;
@@ -65,7 +65,7 @@ export class Reader {
   bool(name: string, fallback: boolean): boolean {
     const value = this.body[name];
     if (value === undefined) return fallback;
-    if (typeof value !== "boolean") this.fields[name] = "Envie verdadeiro ou falso.";
+    if (typeof value !== "boolean") this.fields[name] = "Send true or false.";
     return value === true;
   }
 
@@ -92,7 +92,7 @@ export class Reader {
     const value = this.body[name];
     if ((value === undefined || value === null || value === "") && optional) return null;
     if (typeof value !== "string" || !/^[a-z]{1,4}_[a-z0-9_]{1,40}$/.test(value)) {
-      this.fields[name] = `Escolha ${label.toLowerCase()}.`;
+      this.fields[name] = `Choose the ${label.toLowerCase()}.`;
       return null;
     }
     return value;
@@ -101,7 +101,7 @@ export class Reader {
   ids(name: string, max = 500): string[] {
     const value = this.body[name];
     if (!Array.isArray(value) || value.length === 0 || value.length > max || !value.every((item) => typeof item === "string" && /^[a-z]{1,4}_[a-z0-9_]{1,40}$/.test(item))) {
-      this.fields[name] = "Escolha ao menos um item.";
+      this.fields[name] = "Choose at least one item.";
       return [];
     }
     return [...new Set(value as string[])];

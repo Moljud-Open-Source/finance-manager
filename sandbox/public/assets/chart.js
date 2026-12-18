@@ -117,13 +117,13 @@ export function flowChart(points, { format, axis, label }) {
   chart.append(root);
   withTooltip(chart, root, points.length, (i) => x(i), (i) => [
     h("b", null, points[i].x),
-    h("span", null, `Entradas ${format(points[i].inc)}`),
-    h("span", null, `Saídas ${format(points[i].out)}`),
-    h("span", null, `Saldo ${format(points[i].bal)}`),
+    h("span", null, `In ${format(points[i].inc)}`),
+    h("span", null, `Out ${format(points[i].out)}`),
+    h("span", null, `Balance ${format(points[i].bal)}`),
   ], (px) => Math.floor((px - PAD.left) / band));
   const legend = h("div", { class: "legend" },
-    h("span", null, h("i", { class: "sw in" }), "Entradas (acima)"),
-    h("span", null, h("i", { class: "sw out" }), "Saídas (abaixo)"),
-    h("span", null, h("i", { class: "sw bal" }), "Saldo"));
+    h("span", null, h("i", { class: "sw in" }), "Money in (above)"),
+    h("span", null, h("i", { class: "sw out" }), "Money out (below)"),
+    h("span", null, h("i", { class: "sw bal" }), "Balance"));
   return h("div", null, legend, chart);
 }

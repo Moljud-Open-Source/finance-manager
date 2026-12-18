@@ -1,22 +1,35 @@
 import type { Ctx } from "./http.ts";
 import { PUBLIC_ORIGIN, publicOrigin } from "./http.ts";
 
-// The only file that talks to Chancela, the organization's user directory.
-// This app keeps no accounts, passwords or sessions of its own: on every
-// request it asks Chancela who the person is and reads the prop `role` and the
-// flags of this app (`finance.*`), nothing else.
+// The only file that talks to Chancela (https://github.com/Moljud-Open-Source/Chancela),
+// the organization's user directory. This app keeps no accounts, passwords or sessions
+// of its own: on every request it asks Chancela who the person is and reads the prop
+// `role` and the flags of this app (`finance.*`), nothing else.
 //
-// Two secrets configure it (see LEIAME.md, "Como configurar"):
+// Two secrets configure it (see the README, "Setup"):
 //   CHANCELA_URL      the address of the Chancela installation
 //   CHANCELA_API_KEY  the credential (chk_…) of this app, created in Chancela's panel
 
 /**
- * The values of the prop `role`, as Moljud's schema for internal users defines them
- * (github.com/NEWMOLJUD/Especificacacao-de-schema-do-usuario-interno-moljud).
- * Anything else, the old `aprovador` included, means no access.
+ * The values of the prop `role`. Anything else means no access here.
+ * - `admin` may do everything;
+ * - `employee` and `guest` may do only what this app's flags give them (here they are the same).
  */
-export type Role = "administrador" | "funcionario" | "visitante";
-const ROLES: readonly string[] = ["administrador", "funcionario", "visitante"];
+export type Role = "admin" | "employee" | "guest";
+const ROLES: readonly string[] = ["admin", "employee", "guest"];
+
+/**
+ * Earlier Portuguese values of `role`, still accepted so that a directory set up with them
+ * keeps working. They mean exactly the same as their English counterparts.
+ */
+const LEGACY_ROLES: Readonly<Record<string, Role>> = { administrador: "admin", funcionario: "employee", visitante: "guest" };
+
+/** The role a prop value names, or null when it names none. */
+export function roleOf(value: unknown): Role | null {
+  if (typeof value !== "string") return null;
+  if (ROLES.includes(value)) return value as Role;
+  return Object.hasOwn(LEGACY_ROLES, value) ? LEGACY_ROLES[value] : null;
+}
 
 /**
  * What a person may do here. Each is a separate yes or no:
@@ -41,16 +54,15 @@ const NOTHING: Can = { read: false, edit: false, approve: false, admin: false };
 export type Identity = { email: string; role: Role | null; can: Can };
 
 /**
- * The role and the permissions in Chancela's props. `administrador` may do everything and
- * its flags are ignored; `funcionario` and `visitante` only what the flags give. A flag
+ * The role and the permissions in Chancela's props. `admin` may do everything and
+ * its flags are ignored; `employee` and `guest` only what the flags give. A flag
  * grants only when its value is the boolean `true`.
  */
 export function accessOf(props: unknown): { role: Role | null; can: Can } {
   const all = typeof props === "object" && props !== null && !Array.isArray(props) ? (props as Record<string, unknown>) : {};
-  const value = all[ROLE_PROP];
-  if (typeof value !== "string" || !ROLES.includes(value)) return { role: null, can: NOTHING };
-  const role = value as Role;
-  if (role === "administrador") return { role, can: { read: true, edit: true, approve: true, admin: true } };
+  const role = roleOf(all[ROLE_PROP]);
+  if (!role) return { role: null, can: NOTHING };
+  if (role === "admin") return { role, can: { read: true, edit: true, approve: true, admin: true } };
   const flag = (name: string) => Object.hasOwn(all, name) && all[name] === true;
   const edit = flag(FLAGS.edit);
   const approve = flag(FLAGS.approve);
