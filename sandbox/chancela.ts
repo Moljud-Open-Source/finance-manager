@@ -44,11 +44,19 @@ export const SCHEMA = {
 const NOTHING: Can = { read: false, edit: false, approve: false, admin: false };
 const EVERYTHING: Can = { read: true, edit: true, approve: true, admin: true };
 
-/** `admin` is whether Chancela says the person is one of its administrators (the root included). */
+/**
+ * Whether Chancela's answer about a person says they administer Chancela: an administrator
+ * (`admin`) or the root (`root`). Chancela says the root is also an administrator, but either
+ * one is enough here. Only the boolean `true` counts.
+ */
+export const administers = (answer: unknown): boolean =>
+  typeof answer === "object" && answer !== null && ((answer as Record<string, unknown>).admin === true || (answer as Record<string, unknown>).root === true);
+
+/** `admin` is whether Chancela says the person is one of its administrators or its root. */
 export type Identity = { email: string; admin: boolean; can: Can };
 
 /**
- * What Chancela's answer gives: an administrator of Chancela may do everything here;
+ * What Chancela's answer gives: an administrator or the root of Chancela (`administers`) may do everything here;
  * anyone else only what this app's props give. A prop grants only when its value is
  * the boolean `true`.
  */
@@ -143,7 +151,7 @@ const text = (value: unknown): string | null => (typeof value === "string" && va
 function identity(data: Record<string, unknown>): Identity {
   const email = text(data.email);
   if (!email) throw new ChancelaError("UNAVAILABLE", "answer without e-mail");
-  return { email: email.toLowerCase(), ...accessOf(data.admin, data.props) };
+  return { email: email.toLowerCase(), ...accessOf(administers(data), data.props) };
 }
 
 // The schema is sent once per instance of the server, before the first question about

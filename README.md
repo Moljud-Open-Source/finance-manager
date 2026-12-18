@@ -20,14 +20,14 @@ It is built on [Redoma](https://github.com/Moljud-Open-Source/Redoma) and runs o
 
 ## Who may do what: administrators of Chancela, `readAll` and `writeAll`
 
-Finance Manager reads two things from Chancela: whether the person is an **administrator of Chancela**, and its own two props, **`readAll`** and **`writeAll`**. The props belong to this app: Finance Manager defines them in Chancela by itself (it sends its schema the first time it asks Chancela about someone), and a Chancela administrator ticks them per user, under this app, in Chancela's panel.
+Finance Manager reads two things from Chancela: whether the person is an **administrator or the root of Chancela**, and its own two props, **`readAll`** and **`writeAll`**. The props belong to this app: Finance Manager defines them in Chancela by itself (it sends its schema the first time it asks Chancela about someone), and a Chancela administrator ticks them per user, under this app, in Chancela's panel.
 
 | In Chancela | What the person does here |
 |---|---|
-| Administrator of Chancela | Everything, whatever the props say. Only administrators: the registers (companies, bank accounts, categories, cost centers), deleting bills, closing a period, e-mail alerts and example data |
+| Administrator or root of Chancela | Everything, whatever the props say. Only administrators: the registers (companies, bank accounts, categories, cost centers), deleting bills, closing a period, e-mail alerts and example data |
 | `writeAll` | Registers bills to pay and to receive (also from a spreadsheet), adds customers and suppliers, pays, approves, cancels and reactivates bills, undoes payments, attaches and removes files, records and deletes transfers, reconciles statements and sets the budget. Includes `readAll` |
 | `readAll` | Signs in and sees everything |
-| Neither, and not an administrator | Does not get in. The front page explains why |
+| Neither, and not an administrator or the root | Does not get in. The front page explains why |
 
 - A prop counts only with the boolean value `true`. Missing, false, the text `"true"` or the number 1 give nothing.
 - The server decides; the screen only hides the buttons the person cannot use.
@@ -49,7 +49,7 @@ The e-mail identifies the person, and every bill records who created it and who 
    - leave every power unticked: Finance Manager only reads;
    - tick **Allow personal API tokens** if someone will use the [API](#api).
 
-   The props come later: once Finance Manager is published with the secrets of step 5 and someone opens it, it sends its schema (`readAll` and `writeAll`) to Chancela, and the two appear under this app in each user's page. Administrators of Chancela need nothing ticked.
+   The props come later: once Finance Manager is published with the secrets of step 5 and someone opens it, it sends its schema (`readAll` and `writeAll`) to Chancela, and the two appear under this app in each user's page. Administrators and the root of Chancela need nothing ticked.
 
 4. **Create the Worker.** In the [Cloudflare dashboard](https://dash.cloudflare.com): **Workers & Pages** → **Create application** → **GitHub** → pick your repository. For the project name, use the `name` written in `wrangler.jsonc`. Leave the build command empty, keep the deploy command it suggests, and press **Save and Deploy**.
 

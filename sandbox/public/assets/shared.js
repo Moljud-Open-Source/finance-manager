@@ -74,7 +74,7 @@ export const fmtDoc = (digits) =>
 // Who may do what.
 
 // The server decides; the screens only hide what the person may not do.
-// `permission` is "read", "edit", "approve" (both from writeAll) or "admin" (an administrator of Chancela).
+// `permission` is "read", "edit", "approve" (both from writeAll) or "admin" (an administrator or the root of Chancela).
 export const can = (permission) => state.boot !== null && state.boot.me.can[permission] === true;
 /** The tag next to the name: what the person may do. */
 export const accessLabel = (me) => me.can.admin ? "Administrator"

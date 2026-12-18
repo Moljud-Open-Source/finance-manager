@@ -1,5 +1,5 @@
 import type { App, Tests } from "../deps/testing.ts";
-import { accessOf } from "./chancela.ts";
+import { accessOf, administers } from "./chancela.ts";
 import { LABEL } from "./label.ts";
 
 // The users come from Chancela, so every test answers this app's calls to it with a
@@ -13,7 +13,7 @@ const BIA = "bia@example.com";
 
 type Json = Record<string, any>;
 type Fake = {
-  users: Map<string, { active: boolean; admin?: boolean; props: Json }>;
+  users: Map<string, { active: boolean; admin?: boolean; root?: unknown; props: Json }>;
   schemas: Json[]; // what the app sent to PUT /api/v1/schema
   sessions: Map<string, string>; // this app's cookie token -> e-mail
   codes: Map<string, string>; // one-time code -> e-mail
@@ -39,7 +39,7 @@ function answer(fake: Fake, request: Request, body: Json | null): Response {
   if (request.headers.get("Authorization") !== `Bearer ${KEY}`) return Response.json({ error: { code: "unauthorized" } }, { status: 401 });
   const seen = (email: string | undefined) => {
     const user = email ? fake.users.get(email) : undefined;
-    return user?.active ? { valid: true, email, expires_at: Date.now() + 3_600_000, admin: user.admin === true, root: false, props: user.props } : null;
+    return user?.active ? { valid: true, email, expires_at: Date.now() + 3_600_000, admin: user.admin === true, root: user.root ?? false, props: user.props } : null;
   };
   if (url.pathname === "/api/v1/schema" && request.method === "PUT") {
     fake.schemas.push(body ?? {});
@@ -120,6 +120,15 @@ export default function ({ test, assert }: Tests) {
     for (const props of [null, "admin", ["writeAll"], 7]) assert.equal(accessOf(false, props), { admin: false, can: none }, JSON.stringify(props));
   });
 
+  test("an administrator or the root of Chancela administers here; only the boolean true counts", () => {
+    for (const answer of [{ admin: true }, { root: true }, { admin: false, root: true }, { admin: true, root: false }]) {
+      assert.equal(administers(answer), true, JSON.stringify(answer));
+    }
+    for (const answer of [{}, { admin: false, root: false }, { admin: "true" }, { root: 1 }, { props: { admin: true, root: true } }, null, undefined, "root", [true]]) {
+      assert.equal(administers(answer), false, JSON.stringify(answer));
+    }
+  });
+
   chancela("the app sends its schema to Chancela once, before the first question about a person", async (app, fake) => {
     const ana = signIn(fake, ANA, "admin");
     assert.equal((await app.fetch("/api/titles", { headers: { Cookie: ana } })).status, 200);
@@ -175,6 +184,13 @@ export default function ({ test, assert }: Tests) {
     assert.equal((await send(app, "POST", "/api/companies", { name: "Branch" }, ana)).status, 201);
     assert.equal((await send(app, "PUT", "/api/companies/co_main/closing", { closedUntil: "2026-01-31" }, ana)).status, 200);
     assert.equal((await app.fetch("/api/email-settings", { headers: { Cookie: ana } })).status, 200);
+    // The root of Chancela too, even when the answer says admin false; a root that is not the boolean true is not.
+    const rosa = signIn(fake, "rosa@example.com");
+    fake.users.set("rosa@example.com", { active: true, admin: false, root: true, props: {} });
+    assert.equal((await app.fetch("/api/email-settings", { headers: { Cookie: rosa } })).status, 200);
+    const tito = signIn(fake, "tito@example.com", READS);
+    fake.users.get("tito@example.com")!.root = "true";
+    assert.equal((await app.fetch("/api/email-settings", { headers: { Cookie: tito } })).status, 403);
     assert.equal((await send(app, "DELETE", `/api/titles/${bill.id}`, undefined, ana)).status, 204);
   });
 
