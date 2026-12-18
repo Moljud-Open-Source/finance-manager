@@ -1,15 +1,7 @@
 {
-  "compilerOptions": {
-    "target": "esnext",
-    "module": "nodenext",
-    "lib": ["esnext"],
-    "types": ["@cloudflare/workers-types"],
-    "strict": true,
-    "noEmit": true,
-    "skipLibCheck": true,
-    "erasableSyntaxOnly": true,
-    "verbatimModuleSyntax": true,
-    "allowImportingTsExtensions": true
-  },
-  "include": ["sandbox", "deps", "engine/worker"]
+  "extends": "./redoma/tsconfig.app.json",
+  "include": [
+    "sandbox",
+    "deps"
+  ]
 }

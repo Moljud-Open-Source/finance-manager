@@ -1,4 +1,5 @@
 @AGENTS.md
+@redoma/AGENTS.md
 
 ## Git
 

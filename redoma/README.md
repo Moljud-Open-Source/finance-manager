@@ -1,27 +1,43 @@
+<div align="center">
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/logo-dark.svg">
+  <img src="assets/logo-light.svg" alt="Redoma" width="240">
+</picture>
+
+</div>
+
 # Redoma manual
 
-The manual for the commands of [Redoma](https://github.com/MateusMoutinhoOrg/Redoma), the template this project is built with. This `redoma/` folder belongs to the template: `npm run update` replaces it. The `README.md`, `AGENTS.md` and `CLAUDE.md` at the root of the project are yours, and the update never touches them.
+The manual for the commands of [Redoma](https://github.com/Moljud-Open-Source/Redoma). It lives in `redoma/README.md` of every project, next to the engine it describes.
 
-## The four folders
+## What is where
 
-- `sandbox/` is your app, and the only place an agent writes by default. `main.ts` is the entry point, `public/` holds the static frontend (plain HTML, CSS and JavaScript), and tests sit next to the code as `*.test.ts`.
-- `deps/` is the contract: type declarations with documentation and examples for everything the app can use. There is no `docs/` folder; these files are the docs.
-- `engine/` implements `deps/` and runs the app. You should never need to open it.
-- `scripts/` has one file per command below.
+A project has three folders:
 
-The template also keeps its documentation out of your way: this manual in `redoma/`, and its rules for AI agents in `.agents/redoma.md`, with an identical copy in `.claude/rules/redoma.md` that Claude Code loads on its own. Your own instructions for agents go in the root `AGENTS.md`.
+- `sandbox/` is your app, and the only place an agent writes by default. `main.ts` is the entry point, `public/` holds the static frontend (plain HTML, CSS and JavaScript), and tests sit next to the code as `*.test.ts`. Nothing ever overwrites it.
+- `deps/` is the contract: type declarations with documentation and examples for everything the app can use. There is no `docs/` folder; these files are the docs. It belongs to Redoma: `npm run update` replaces it.
+- `redoma/` is the engine: the code behind every `npm run` command (`cli.js` and `commands/`), the checks and the local runtime (`tools/`), the Worker that Cloudflare runs (`worker/`), its own test (`selftest/`) and this manual. It belongs to Redoma: `npm run update` replaces it whole. You should never need to open it.
+
+And a few files at the root:
+
+- `package.json` holds the project's name, maps every `npm run` command to `node redoma/cli.js <command>`, and lists `redoma/` as an npm workspace, so `npm install` installs the engine's dependencies (Wrangler, TypeScript) from `redoma/package.json`. `package-lock.json` pins their exact versions.
+- `wrangler.jsonc` is generated (see below). `tsconfig.json` points at the engine's TypeScript settings.
+- `README.md`, `AGENTS.md` and `CLAUDE.md` are yours. The update never touches them. The engine's rules for AI agents are in `redoma/AGENTS.md`, which `CLAUDE.md` and `AGENTS.md` point to.
 
 ## Step by step
 
 ### 1. Create your repository
 
-On GitHub, press **Use this template** → **Create a new repository**. It can be private. Clone it to your computer and open a terminal in its folder.
+On GitHub, open [the template](https://github.com/Moljud-Open-Source/Redoma) and press **Use this template** → **Create a new repository** (leave "Include all branches" off). It can be private. Clone it to your computer and open a terminal in its folder.
 
 ### 2. Install and name it
 
 ```bash
 npm install
 ```
+
+It installs the engine's dependencies (Wrangler, TypeScript) from npm. The engine itself is already in `redoma/`.
 
 ```bash
 npm run rename my-app
@@ -57,7 +73,7 @@ There are two ways. Pick one; you can switch later.
 4. For the project name, type the same name you gave `npm run rename`. Leave the build command empty and keep the deploy command it suggests (`npm run deploy` or `npx wrangler deploy`; both work).
 5. Select **Save and Deploy**. When it finishes, the page shows your app's address.
 
-From then on, every push to your main branch publishes the app. Cloudflare runs the same checks as `npm run deploy` before it deploys, so a push that would fail `npm run test` on types or on the restrict lock is not published.
+From then on, every push to your main branch publishes the app. Cloudflare installs the engine's dependencies with `npm ci` (the versions `package-lock.json` pins) and runs the same checks as `npm run deploy` before it deploys, so a push that would fail `npm run test` on types or on the restrict lock is not published.
 
 **B. From your terminal**
 
@@ -106,15 +122,43 @@ npm run secret remove NAME
 
 `list` shows names only, never values. If the app asks for a secret that is not set, the error names the secret and repeats these instructions.
 
-### 7. Update the template
+### 7. Update the engine
 
 ```bash
 npm run update
 ```
 
-It downloads the latest version of this template and replaces `engine/`, `deps/`, `scripts/` and the other files the template owns: this `redoma/` folder, the agent rules (`.agents/redoma.md` and `.claude/rules/redoma.md`), `tsconfig.json` and `.gitignore`; `package.json` is merged. It never touches `sandbox/`, or your `README.md`, `AGENTS.md` and `CLAUDE.md`. It refuses to run while those files have uncommitted changes, shows what will change, asks you to confirm, and then tells you whether your app still passes. Run it yourself; agents are told not to.
+It downloads the newest Redoma from the template's repository with git, shows which files change, asks you to confirm, and then replaces the `redoma/` and `deps/` folders whole with the new ones. Anything changed by hand inside those two folders is overwritten. Then the new engine finishes the job: it brings `tsconfig.json` and the `npm run` scripts in line, runs `npm install` for its dependencies, and tells you whether your app still passes. It never touches `sandbox/`, or your `README.md`, `AGENTS.md` and `CLAUDE.md`. It refuses to run while the files it writes have uncommitted changes, so git can always undo it. Commit everything afterwards. Run it yourself; agents are told not to.
 
-A project created before this layout is converted once, by its first update, which says what it did. The root `REDOMA.md` is removed, because the manual now lives here. `AGENTS.md`, which used to be the template's copy of the agent rules, becomes a short starting page that points to `.agents/redoma.md`. A link to `REDOMA.md` in your `README.md` is pointed here. An even older project, with the manual inside its `README.md`, keeps its title and what it wrote between the `redoma:project` markers.
+It downloads from `https://github.com/Moljud-Open-Source/Redoma.git#main`. To update from a fork or to a specific commit or tag, set the address in `package.json`:
+
+```json
+"redoma": { "restrict": false, "updateFrom": "https://github.com/OWNER/REPOSITORY.git#BRANCH-TAG-OR-COMMIT" }
+```
+
+To undo an update before committing it:
+
+```bash
+git checkout HEAD -- redoma deps package.json package-lock.json tsconfig.json wrangler.jsonc && git clean -fdq -- redoma deps && npm install
+```
+
+#### Moving from the old layout
+
+Projects created before this layout have no `redoma/` folder: their engine was the npm package `redoma-engine`, installed from the `engine` branch, and the rules for agents were in `.agents/redoma.md`. `npm run update` there still installs from the old branch, so move once by hand. Commit your work first, then in the project's folder:
+
+```bash
+git clone --depth 1 https://github.com/Moljud-Open-Source/Redoma.git ../redoma-new
+```
+
+```bash
+rm -rf redoma deps && cp -r ../redoma-new/redoma ../redoma-new/deps . && rm -rf ../redoma-new
+```
+
+```bash
+node redoma/cli.js update finish
+```
+
+The last command removes the `redoma-engine` dependency, adds the `redoma/` workspace and the new scripts to `package.json`, rewrites `tsconfig.json`, deletes `.agents/redoma.md`, changes the path to the rules in your `AGENTS.md` and `CLAUDE.md` (and nothing else in them), runs `npm install` and checks your app. If you run the Linux service, install it again (`npm run service:install`) so it starts the engine from its new place. Commit everything.
 
 ### 8. Run it on your own Linux server
 
@@ -176,9 +220,9 @@ With the lock on:
 
 1. **Imports.** `dev`, `test`, `deploy`, Cloudflare's builds and the Linux service refuse sandbox code that imports anything other than files in `sandbox/` and `deps/`. Dynamic `import()`, `require`, `eval`, `new Function`, `.constructor` tricks and `globalThis`/`self` are refused too.
 2. **Globals.** Every global the sandbox touches is checked against the list in `deps/globals.ts`. There is no `fetch`, no `process`, no bindings: only the JavaScript language, that list, and `deps`.
-3. **The agent.** Claude Code is denied edits to `engine/`, `deps/`, `scripts/`, the root configuration, its own settings and the lock itself, and denied running the `restrict`, `secret` and `update` commands.
+3. **The agent.** Claude Code is denied edits to `redoma/` (the engine), `node_modules/`, `deps/`, the root configuration, its own settings and the lock itself, and denied running the `restrict`, `secret` and `update` commands.
 
-`restrict off` asks for confirmation at a terminal, so an agent cannot switch it off. `restrict status` also tells you if a protected file changed since you locked.
+`restrict off` asks for confirmation at a terminal, so an agent cannot switch it off. `restrict status` also tells you if a protected file changed since you locked, the installed engine included. The fingerprints are kept in `restrict.lock.json`; commit it.
 
 Be clear about what this is: **a strong guardrail, not a security boundary.** An agent with unrestricted shell access can still change files with ordinary shell commands, outside Claude Code's edit tools. Other agents ignore Claude Code's settings entirely; only gates 1 and 2 cover them. If you need a real boundary, use the operating system: run the agent in a container or virtual machine that only mounts `sandbox/` for writing, as a separate user without write permission to the rest of the project, or with your agent's own OS-level sandbox (Claude Code has one for shell commands).
 
@@ -209,7 +253,7 @@ Be clear about what this is: **a strong guardrail, not a security boundary.** An
 | `npm run secret list` | Show secret names. Never values. |
 | `npm run secret remove NAME` | Delete a secret. |
 | `npm run restrict on` / `off` / `status` | Lock the app into `sandbox/`, unlock it, or inspect the lock. |
-| `npm run update` | Bring `engine/`, `deps/`, `scripts/` and the template's other files up to date. |
+| `npm run update` | Replace `redoma/` and `deps/` with the newest version and check the app against it. |
 | `npm run service:install [PORT or FROM:TO]` | Install the app as a systemd service (default port 3000). |
 | `npm run service:remove` | Remove the service. |
 | `npm run service:status` | Show whether it runs, its port and recent log lines. |
@@ -218,8 +262,27 @@ Be clear about what this is: **a strong guardrail, not a security boundary.** An
 
 Every command prints one line when it succeeds. When it fails it says what went wrong, where, and what to do next. Full tool output is kept in `.wrangler/redoma/` for whoever needs it.
 
-Changing the template itself? Run `node engine/selftest/run.ts` afterwards: it drives every command against a fixture app that uses every capability.
+Every command is also `node redoma/cli.js <command>`: the `npm run` scripts are shortcuts to it.
+
+## Changing the engine
+
+The engine is developed in the template's repository, in its `redoma/` folder on the `main` branch; the rest of that repository is the starting project every new project copies.
+
+```bash
+git clone https://github.com/Moljud-Open-Source/Redoma.git
+```
+
+```bash
+cd Redoma && npm install
+```
+
+- Everything is TypeScript with erasable syntax only, run by Node directly: there is no build step. The one exception is `cli.js`, plain JavaScript so that an old Node gets a clear message instead of a crash.
+- `commands/` holds one file per `npm run` command, `tools/` what they share (checks, local runtime, Linux service, update). `worker/` is bundled by Wrangler; it imports the project's app as `redoma:app`, a name the generated `wrangler.jsonc` maps to `sandbox/main.ts`.
+- `deps/` at the root is the contract the engine implements. Keep it backwards compatible.
+- `npm run check -w redoma` type-checks the engine. `npm run selftest -w redoma` builds a throwaway project with a copy of `redoma/` and a fixture app that uses every capability, and drives every command there. Run both before pushing.
+
+Every push to `main` is a new engine for every project that runs `npm run update`.
 
 ## License
 
-[MIT](LICENSE). The license covers the template. Your own app is yours: keep, replace or remove the file as you see fit.
+[MIT](LICENSE). The license covers the template and this engine. Your own app is yours.
