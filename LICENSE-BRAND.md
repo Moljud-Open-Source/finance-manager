@@ -14,7 +14,7 @@ A **marca** que vem com ele não é. Tudo o que está na pasta [`sandbox/public/
 
 Você pode usar esses arquivos como estão para rodar, testar e avaliar o Finance Manager, e para contribuir com o projeto. Para **redistribuir** o Finance Manager como produto seu, em especial como software proprietário ou white-label (com a sua marca ou a de um cliente), **troque todo o conteúdo de `sandbox/public/label/`** pela sua própria marca antes de publicar: nome, selo, cores, logotipos e ícone. Não use a marca da Moljud de forma que sugira que a Moljud fornece, endossa ou mantém o seu produto.
 
-**Exceção, as fontes.** As fontes que o `theme.css` carrega do Google Fonts (Archivo, Inter, JetBrains Mono e Nunito) não são da Moljud: são de seus autores e estão sob a [SIL Open Font License 1.1](https://openfontlicense.org).
+**Exceção, as fontes.** As fontes que o `theme.css` carrega do Google Fonts (Archivo, Inter e JetBrains Mono) não são da Moljud: são de seus autores e estão sob a [SIL Open Font License 1.1](https://openfontlicense.org).
 
 ## English
 
@@ -28,4 +28,4 @@ The **brand** that ships with it is not. Everything in the [`sandbox/public/labe
 
 You may use these files as they are to run, test and evaluate Finance Manager, and to contribute to the project. To **redistribute** Finance Manager as your own product, in particular as proprietary or white-label software (under your brand or a client's), **replace everything in `sandbox/public/label/`** with your own brand before publishing: name, tag, colors, logos and icon. Do not use Moljud's brand in a way that suggests Moljud provides, endorses or maintains your product.
 
-**Exception: the fonts.** The fonts `theme.css` loads from Google Fonts (Archivo, Inter, JetBrains Mono and Nunito) are not Moljud's: they belong to their authors and are under the [SIL Open Font License 1.1](https://openfontlicense.org).
+**Exception: the fonts.** The fonts `theme.css` loads from Google Fonts (Archivo, Inter and JetBrains Mono) are not Moljud's: they belong to their authors and are under the [SIL Open Font License 1.1](https://openfontlicense.org).

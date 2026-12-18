@@ -1,8 +1,8 @@
 {
-  "name": "redoma",
+  "name": "finance-manager",
   "version": "0.1.0",
   "private": true,
-  "description": "A TypeScript web server for Cloudflare Workers and Linux, built to be driven by AI coding agents.",
+  "description": "Finance Manager: the finances of a Brazilian company or group of companies, with sign-in through Chancela. Built on Redoma, for Cloudflare Workers and Linux.",
   "license": "MIT",
   "type": "module",
   "engines": {
