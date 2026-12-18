@@ -1,6 +1,6 @@
 import type { Server } from "../deps/server.ts";
 import { clearCookie, REFUSALS, SESSION_COOKIE, sessionToken } from "./auth.ts";
-import { ChancelaError, chancelaUrl, configProblems, resolveSession, type Refusal, type Session } from "./chancela.ts";
+import { ChancelaError, chancelaUrl, configProblems, PROPS, resolveSession, type Refusal, type Session } from "./chancela.ts";
 import type { Ctx } from "./http.ts";
 import { cookie, escape, ownOrigin, page, redirect } from "./http.ts";
 import { randomToken, safeEqual } from "./ids.ts";
@@ -53,9 +53,9 @@ function setupGuide(ctx: Ctx, origin: string, refusal: Refusal | null): Response
   const missing = configProblems(ctx);
   // What to do about each refusal. The sentence before it (REFUSALS) says what was refused.
   const fix: Record<Refusal, string> = {
-    CREDENTIAL: `In Chancela, open the app, generate a new credential and save it in <code>CHANCELA_API_KEY</code> (steps 2 and 4). Also check that <code>CHANCELA_URL</code> points to the right Chancela.`,
-    SITE: `The refused address was <code>${escape(origin)}</code>. In Chancela, open the app and write that address in <b>Sites of this app</b> (step 2). If that is not the address people open in the browser, set the right one in <code>PUBLIC_ORIGIN</code> (step 4).`,
-    NO_SITE: `In Chancela, open the app and write <code>${escape(origin)}</code> in <b>Sites of this app</b> (step 2). The rest of the setup is right.`,
+    CREDENTIAL: `In Chancela, open the app, generate a new credential and save it in <code>CHANCELA_API_KEY</code> (steps 1 and 2). Also check that <code>CHANCELA_URL</code> points to the right Chancela.`,
+    SITE: `The refused address was <code>${escape(origin)}</code>. In Chancela, open the app and write that address in <b>Sites of this app</b> (step 1). If that is not the address people open in the browser, set the right one in <code>PUBLIC_ORIGIN</code> (step 2).`,
+    NO_SITE: `In Chancela, open the app and write <code>${escape(origin)}</code> in <b>Sites of this app</b> (step 1). The rest of the setup is right.`,
   };
   const why = missing.length > 0
     ? `<p class="note">Still to set: ${missing.map((name) => `<code>${escape(name)}</code>`).join(" and ")}.</p>`
@@ -63,22 +63,21 @@ function setupGuide(ctx: Ctx, origin: string, refusal: Refusal | null): Response
       ? `<p class="note"><b>Reason:</b> ${escape(REFUSALS[refusal])}</p>\n<p class="note">${fix[refusal]}</p>`
       : "";
   return notice("Set up sign-in through Chancela", `${why}
-<p class="note">The users of this app come from Chancela. Whoever administers Chancela does steps 1 to 3; whoever publishes this app does step 4.</p>
+<p class="note">The users of this app come from Chancela. Whoever administers Chancela does steps 1 and 3; whoever publishes this app does step 2.</p>
 <ol class="steps">
-<li><b>In Chancela, under Schema</b>, create the key <code>role</code> (text, allowed values <code>admin</code>, <code>employee</code> and <code>guest</code>) and this app's flags <code>finance.readAll</code>, <code>finance.editAll</code> and <code>finance.approve</code> (true or false). (Only the first time.)</li>
-<li><b>Under Apps → Create app</b>, name it “${escape(LABEL.name)}” and copy the credential <code>chk_…</code>, which is shown only once. Then, in the app:
+<li><b>In Chancela, under Apps → Create app</b>, name it “${escape(LABEL.name)}” and copy the credential <code>chk_…</code>, which is shown only once. Then, in the app:
   <ul>
-  <li>tick <b>Read</b> on <code>role</code>, <code>finance.readAll</code>, <code>finance.editAll</code> and <code>finance.approve</code>, and on no other prop (do not tick Write);</li>
   <li>in Sites of this app, write <code>${escape(origin)}</code>;</li>
+  <li>leave every power unticked: this app only reads;</li>
   <li>tick <b>Allow personal API tokens for this app</b>, if anyone will use the API.</li>
   </ul></li>
-<li><b>Under Users</b>, each person needs the prop <code>role</code>. <code>admin</code> does everything, the registers included, with no flag needed. <code>employee</code> and <code>guest</code> do only what the flags set to true give them: <code>finance.readAll</code> gets in and sees everything; <code>finance.editAll</code> registers bills, pays them, reconciles, attaches and imports; <code>finance.approve</code> approves bills to pay, cancels, undoes payments and sets the budget. Without any of these flags, the person cannot get in.</li>
 <li><b>In this app's Cloudflare dashboard</b> (Workers &amp; Pages → the Worker → Settings → Variables and Secrets → Add, type Secret), create:
   <ul>
   <li><code>CHANCELA_URL</code>: the address of Chancela, such as <code>https://chancela.example.com</code>;</li>
-  <li><code>CHANCELA_API_KEY</code>: the credential <code>chk_…</code> from step 2;</li>
-  <li><code>PUBLIC_ORIGIN</code> (optional): the address people open in the browser, such as <code>https://finance.example.com</code>, only the site, nothing after it. Needed only when that address just forwards to the Worker and the address shown in step 2 comes out different (for example, <code>…workers.dev</code>).</li>
+  <li><code>CHANCELA_API_KEY</code>: the credential <code>chk_…</code> from step 1;</li>
+  <li><code>PUBLIC_ORIGIN</code> (optional): the address people open in the browser, such as <code>https://finance.example.com</code>, only the site, nothing after it. Needed only when that address just forwards to the Worker and the address shown in step 1 comes out different (for example, <code>…workers.dev</code>).</li>
   </ul></li>
+<li><b>Back in Chancela, under Users</b>, open each person. Administrators of Chancela may do everything here, the registers included. For everyone else, this app's props appear once this page has loaded with the secrets set (the app sends its schema to Chancela by itself): <code>readAll</code> gets in and sees everything; <code>writeAll</code> registers bills, pays them, approves, cancels, undoes payments, reconciles, attaches, imports and sets the budget. Without one of them, the person cannot get in.</li>
 </ol>
 <p class="note">After saving, reload this page.</p>
 <p><a class="btn primary" href="/">Try again</a></p>`, 503, true);
@@ -174,13 +173,10 @@ export function pageRoutes(server: Server, ctx: Ctx): void {
       return redirect(session.next, [`${STATE_COOKIE}=${newState}; Path=/; Max-Age=600; HttpOnly; SameSite=Lax${secure ? "; Secure" : ""}`]);
     }
     if (url.search) return redirect("/");
-    if (!session.who.role || !session.who.can.read) {
-      const why = !session.who.role
-        ? `Chancela did not give this app a valid value of the prop <code>role</code> for your user. The accepted values are <code>admin</code>, <code>employee</code> and <code>guest</code>.`
-        : `your user is <code>${escape(session.who.role)}</code>, but none of this app's flags (<code>finance.readAll</code>, <code>finance.editAll</code> or <code>finance.approve</code>) is set to true.`;
+    if (!session.who.can.read) {
       return notice("No access", `<p class="note">You signed in as <b>${escape(session.who.email)}</b>, but this user has no access to ${escape(LABEL.name)}.</p>
-<p class="note"><b>Reason:</b> ${why}</p>
-<p class="note">Ask a Chancela administrator to check two things: that your user has the prop <code>role</code> and the right flags, and that this app has <b>Read</b> ticked on <code>role</code> and on the <code>finance.*</code> flags (without that, Chancela does not show them to this app).</p>
+<p class="note"><b>Reason:</b> your user is not an administrator of Chancela, and neither <code>${PROPS.read}</code> nor <code>${PROPS.write}</code> is ticked for you in this app.</p>
+<p class="note">Ask a Chancela administrator to open your user and, under this app, tick <code>${PROPS.read}</code> (see everything) or <code>${PROPS.write}</code> (register, pay and approve).</p>
 <p><a class="btn primary" href="/">Try again</a> <a class="btn" href="${escape(chancelaUrl(ctx) ?? "/")}/me">Open Chancela</a></p>`, 403);
     }
     return page(APP);

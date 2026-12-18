@@ -388,7 +388,7 @@ export function titleRoutes(server: Server, ctx: Ctx): void {
     if (!current) return fail(404, "NOT_FOUND", "Bill not found. It may have been deleted.");
     // A paid bill is changed only by who may also undo the payment.
     const approver = user.can.approve;
-    if (current.paid_date && !approver) return fail(403, "FORBIDDEN", "A paid bill can only be changed by someone who may also approve and undo payments (flag finance.approve).");
+    if (current.paid_date && !approver) return fail(403, "FORBIDDEN", "A paid bill can only be changed by someone who may also approve and undo payments (the prop writeAll).");
     if (current.canceled === 1) return fail(409, "CANCELED", "This bill is canceled. Reactivate it before changing it.");
     const input = new Reader({ ...body, kind: current.kind });
     const title = readTitle(input);

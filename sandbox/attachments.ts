@@ -101,7 +101,7 @@ export function attachmentRoutes(server: Server, ctx: Ctx): void {
     return new Response(new Blob(parts.map((part) => part.data)), { headers });
   }));
 
-  // Removing is part of attaching (finance.editAll): whoever attached a file may remove it;
+  // Removing is part of attaching (writeAll): whoever attached a file may remove it;
   // who may also approve (and administrators) may remove any.
   server.route("DELETE", "/api/attachments/:id", signedIn(ctx, async (_request, user, { id }) => {
     const [row] = await db.query<AttachmentRow>("SELECT * FROM attachments WHERE id = ?", id);

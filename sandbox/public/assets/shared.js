@@ -74,15 +74,15 @@ export const fmtDoc = (digits) =>
 // Who may do what.
 
 // The server decides; the screens only hide what the person may not do.
-// `permission` is "read", "edit" (finance.editAll), "approve" (finance.approve) or "admin".
+// `permission` is "read", "edit", "approve" (both from writeAll) or "admin" (an administrator of Chancela).
 export const can = (permission) => state.boot !== null && state.boot.me.can[permission] === true;
-/** The tag next to the name: the role, or what the flags give. */
+/** The tag next to the name: what the person may do. */
 export const accessLabel = (me) => me.can.admin ? "Administrator"
   : me.can.edit && me.can.approve ? "Registers and approves" : me.can.edit ? "Registers" : me.can.approve ? "Approves" : "Read only";
 
 /** Sends a signed-out person back to the front page, which is also the sign-in. */
 export function lostAccess(result) {
-  if (result.status === 401 || (result.status === 403 && result.error && (result.error.code === "NO_ROLE" || result.error.code === "NO_ACCESS"))) {
+  if (result.status === 401 || (result.status === 403 && result.error && result.error.code === "NO_ACCESS")) {
     location.assign("/");
     return true;
   }

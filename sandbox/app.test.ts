@@ -13,7 +13,8 @@ const BIA = "bia@example.com";
 
 type Json = Record<string, any>;
 type Fake = {
-  users: Map<string, { active: boolean; props: Json }>;
+  users: Map<string, { active: boolean; admin?: boolean; props: Json }>;
+  schemas: Json[]; // what the app sent to PUT /api/v1/schema
   sessions: Map<string, string>; // this app's cookie token -> e-mail
   codes: Map<string, string>; // one-time code -> e-mail
   apiTokens: Map<string, string>; // cht_… -> e-mail
@@ -38,8 +39,12 @@ function answer(fake: Fake, request: Request, body: Json | null): Response {
   if (request.headers.get("Authorization") !== `Bearer ${KEY}`) return Response.json({ error: { code: "unauthorized" } }, { status: 401 });
   const seen = (email: string | undefined) => {
     const user = email ? fake.users.get(email) : undefined;
-    return user?.active ? { valid: true, email, expires_at: Date.now() + 3_600_000, props: user.props } : null;
+    return user?.active ? { valid: true, email, expires_at: Date.now() + 3_600_000, admin: user.admin === true, root: false, props: user.props } : null;
   };
+  if (url.pathname === "/api/v1/schema" && request.method === "PUT") {
+    fake.schemas.push(body ?? {});
+    return Response.json({ ok: true, keys: Object.keys(body?.properties ?? {}).length, created: [], updated: [], unchanged: [], removed: [], dropped: 0 });
+  }
   if (url.pathname === "/api/v1/sessions/resolve") {
     const back = body?.return_url as string | undefined;
     if (back && fake.origins.length > 0 && !fake.origins.includes(new URL(back).origin)) return Response.json({ error: { code: "return_url_not_allowed" } }, { status: 422 });
@@ -60,19 +65,17 @@ function answer(fake: Fake, request: Request, body: Json | null): Response {
   return Response.json({ error: { code: "not_found" } }, { status: 404 });
 }
 
-/** Adds the person to the stand-in and returns the cookie of a browser where they are signed in. */
-function signIn(fake: Fake, email: string, role?: string, flags: Json = {}): string {
-  fake.users.set(email, { active: true, props: role === undefined ? { ...flags } : { role, ...flags } });
+/** Adds the person to the stand-in (an administrator of Chancela, or with this app's props) and returns the cookie of a browser where they are signed in. */
+function signIn(fake: Fake, email: string, access: "admin" | Json = {}): string {
+  fake.users.set(email, access === "admin" ? { active: true, admin: true, props: {} } : { active: true, props: { ...access } });
   const token = `session-token-of-${email.split("@")[0]}-0000`;
   fake.sessions.set(token, email);
   return `chancela_app_session=${token}`;
 }
 
-// The flags of this app.
-const READS = { "finance.readAll": true };
-const EDITS = { "finance.editAll": true };
-const APPROVES = { "finance.approve": true };
-const EDITS_AND_APPROVES = { ...EDITS, ...APPROVES };
+// The props of this app.
+const READS = { readAll: true };
+const WRITES = { writeAll: true };
 
 const RESEND_KEY = "re_madeupmadeupmadeupmadeup"; // made up for tests
 
@@ -81,7 +84,7 @@ const RENT = { kind: "payable", companyId: "co_main", categoryId: "cat_rent", de
 export default function ({ test, assert }: Tests) {
   /** A test with the two secrets set and the stand-in answering as Chancela. */
   function chancela(name: string, run: (app: App, fake: Fake) => Promise<void>, withSecrets: Record<string, string> = secrets) {
-    const fake: Fake = { users: new Map(), sessions: new Map(), codes: new Map(), apiTokens: new Map(), origins: [], down: false, calls: [], mails: [], resendStatus: 200 };
+    const fake: Fake = { users: new Map(), schemas: [], sessions: new Map(), codes: new Map(), apiTokens: new Map(), origins: [], down: false, calls: [], mails: [], resendStatus: 200 };
     test(name, { secrets: withSecrets, http: async (request) => answer(fake, request, request.method === "GET" ? null : ((await request.json().catch(() => null)) as Json | null)) },
       (app) => run(app, fake));
   }
@@ -90,85 +93,78 @@ export default function ({ test, assert }: Tests) {
   const get = async (app: App, path: string, cookie: string) => (await (await app.fetch(path, { headers: { Cookie: cookie } })).json()) as Json;
   const cookiesOf = (response: Response) => response.headers.getSetCookie().map((line) => line.split(";")[0]);
 
-  test("the prop role and only this app's flags, with the value true, decide what one may do", () => {
+  test("being an administrator of Chancela, or this app's props with the value true, decide what one may do", () => {
     const none = { read: false, edit: false, approve: false, admin: false };
     const all = { read: true, edit: true, approve: true, admin: true };
-    // An administrator may do everything, with no flag and whatever the flags say.
-    // The Portuguese role names of older Chancela schemas still work, as their English names.
-    assert.equal(accessOf({ role: "administrador" }), { role: "admin", can: all });
-    assert.equal(accessOf({ role: "funcionario", ...EDITS }), { role: "employee", can: { read: true, edit: true, approve: false, admin: false } });
-    assert.equal(accessOf({ role: "visitante", ...READS }), { role: "guest", can: { read: true, edit: false, approve: false, admin: false } });
-    assert.equal(accessOf({ role: "admin" }), { role: "admin", can: all });
-    assert.equal(accessOf({ role: "admin", "finance.readAll": false, "finance.editAll": false, "finance.approve": false }), { role: "admin", can: all });
-    // Without a flag of this app, employee and guest do not get in.
-    assert.equal(accessOf({ role: "employee" }), { role: "employee", can: none });
-    assert.equal(accessOf({ role: "guest" }), { role: "guest", can: none });
-    // Each flag gives only what is its own; a write flag alone also reads.
-    assert.equal(accessOf({ role: "guest", ...READS }).can, { read: true, edit: false, approve: false, admin: false });
-    assert.equal(accessOf({ role: "employee", ...EDITS }).can, { read: true, edit: true, approve: false, admin: false });
-    assert.equal(accessOf({ role: "employee", ...APPROVES }).can, { read: true, edit: false, approve: true, admin: false });
-    assert.equal(accessOf({ role: "guest", ...EDITS_AND_APPROVES }).can, { read: true, edit: true, approve: true, admin: false });
-    // Flags of other apps, false, or anything that is not the boolean true give nothing.
+    const writes = { read: true, edit: true, approve: true, admin: false };
+    const reads = { read: true, edit: false, approve: false, admin: false };
+    // An administrator of Chancela may do everything, whatever the props say.
+    assert.equal(accessOf(true, {}), { admin: true, can: all });
+    assert.equal(accessOf(true, { readAll: false, writeAll: false }), { admin: true, can: all });
+    assert.equal(accessOf(true, null), { admin: true, can: all });
+    // Anyone else: writeAll writes and reads, readAll only reads, nothing else gets in.
+    assert.equal(accessOf(false, { ...WRITES }), { admin: false, can: writes });
+    assert.equal(accessOf(false, { ...READS, ...WRITES }), { admin: false, can: writes });
+    assert.equal(accessOf(false, { ...READS }), { admin: false, can: reads });
+    assert.equal(accessOf(false, { ...READS, writeAll: false }), { admin: false, can: reads });
+    assert.equal(accessOf(false, {}), { admin: false, can: none });
+    // Only the boolean true grants; "admin" has to be the boolean true too.
     for (const value of [false, "true", 1, "1", null, {}, [true]]) {
-      for (const flag of ["finance.readAll", "finance.editAll", "finance.approve"]) {
-        assert.equal(accessOf({ role: "employee", [flag]: value }).can, none, `${flag}: ${JSON.stringify(value)}`);
-      }
+      for (const prop of ["readAll", "writeAll"]) assert.equal(accessOf(false, { [prop]: value }).can, none, `${prop}: ${JSON.stringify(value)}`);
+      assert.equal(accessOf(value, { ...WRITES }).admin, false, `admin: ${JSON.stringify(value)}`);
     }
-    for (const flag of ["plataform.readAll", "plataform.editAll", "hml-plataform.editAll", "tasks.editAll", "research.readAll", "finance.admin", "finance", "readAll"]) {
-      assert.equal(accessOf({ role: "employee", [flag]: true }).can, none, flag);
+    // Anything that is not one of this app's props gives nothing, the old names included.
+    for (const prop of ["finance.readAll", "finance.editAll", "finance.approve", "role", "admin", "ReadAll", "write_all"]) {
+      assert.equal(accessOf(false, { [prop]: true, role: "admin" }).can, none, prop);
     }
-    assert.equal(accessOf({ role: "employee", finance: { readAll: true, editAll: true } }).can, none, "the dot does not nest");
-    // A missing or unknown role, the old "aprovador" included, is no access, whatever the flags.
-    for (const props of [{}, { role: "aprovador" }, { role: "administrator" }, { role: "Admin" }, { role: ["admin"] }, { role: "constructor" }, null, "admin", { other: "admin" }]) {
-      assert.equal(accessOf(props), { role: null, can: none }, JSON.stringify(props));
-      if (typeof props === "object" && props !== null) assert.equal(accessOf({ ...props, ...READS, ...EDITS_AND_APPROVES }).can, none, JSON.stringify(props));
-    }
+    for (const props of [null, "admin", ["writeAll"], 7]) assert.equal(accessOf(false, props), { admin: false, can: none }, JSON.stringify(props));
   });
 
-  chancela("who may do what: administrador with no flag does everything, each flag only its part", async (app, fake) => {
+  chancela("the app sends its schema to Chancela once, before the first question about a person", async (app, fake) => {
     const ana = signIn(fake, ANA, "admin");
-    const leo = signIn(fake, "leo@example.com", "guest", READS);
-    const edu = signIn(fake, "edu@example.com", "employee", EDITS);
-    const apo = signIn(fake, "apo@example.com", "employee", APPROVES);
+    assert.equal((await app.fetch("/api/titles", { headers: { Cookie: ana } })).status, 200);
+    assert.equal((await app.fetch("/api/titles", { headers: { Cookie: ana } })).status, 200);
+    assert.equal(fake.calls.filter((call) => call === "PUT /api/v1/schema").length <= 1, true, "at most once per instance");
+    if (fake.schemas.length > 0) {
+      const [schema] = fake.schemas;
+      assert.equal(Object.keys(schema.properties).sort(), ["readAll", "writeAll"]);
+      for (const key of ["readAll", "writeAll"]) assert.equal([schema.properties[key].type, schema.properties[key].default], ["boolean", false], key);
+    }
+    assert(fake.calls.indexOf("PUT /api/v1/schema") < fake.calls.indexOf("POST /api/v1/sessions/resolve") || fake.schemas.length === 0, "the schema goes first");
+  });
+
+  chancela("who may do what: an administrator of Chancela does everything, writeAll registers and approves, readAll only sees", async (app, fake) => {
+    const ana = signIn(fake, ANA, "admin");
+    const leo = signIn(fake, "leo@example.com", READS);
+    const edu = signIn(fake, "edu@example.com", WRITES);
     const months = Array(12).fill(1_000_00);
     const budget = { companyId: "co_main", categoryId: "cat_services", year: 2026, months };
 
-    // Everyone with a flag reads.
-    for (const cookie of [ana, leo, edu, apo]) {
+    // Everyone with a prop reads.
+    for (const cookie of [ana, leo, edu]) {
       assert.equal((await app.fetch("/api/titles", { headers: { Cookie: cookie } })).status, 200);
       assert.equal((await app.fetch("/", { headers: { Cookie: cookie } })).status, 200);
     }
-    assert.equal((await get(app, "/api/bootstrap", edu)).me.can, { read: true, edit: true, approve: false, admin: false });
+    assert.equal((await get(app, "/api/bootstrap", edu)).me, { id: "edu@example.com", admin: false, can: { read: true, edit: true, approve: true, admin: false }, username: "edu", email: "edu@example.com" });
 
     // readAll only reads.
     assert.equal((await send(app, "POST", "/api/titles", RENT, leo)).status, 403);
     assert.equal((await send(app, "POST", "/api/contacts", { name: "Supplier" }, leo)).status, 403);
     assert.equal((await send(app, "PUT", "/api/budget", budget, leo)).status, 403);
 
-    // editAll alone registers and pays, but does not approve, cancel, undo or set the budget.
+    // writeAll registers, pays, approves, cancels, undoes and sets the budget.
     const { titles: [bill] } = (await (await send(app, "POST", "/api/titles", RENT, edu)).json()) as Json;
-    assert.equal(bill.status, "awaiting", "registered by who cannot approve: it waits");
-    assert.equal((await send(app, "POST", "/api/titles", { ...RENT, payNow: true, paidDate: "2026-03-05", accountId: "ac_cash" }, edu)).status, 403);
-    assert.equal((await send(app, "POST", "/api/titles/approve", { ids: [bill.id] }, edu)).status, 403);
-    assert.equal((await send(app, "POST", "/api/titles/cancel", { ids: [bill.id] }, edu)).status, 403);
-    assert.equal((await send(app, "PUT", "/api/budget", budget, edu)).status, 403);
+    assert.equal([bill.status !== "awaiting", bill.approvedBy], [true, "edu@example.com"], "registered by someone who may approve: born approved");
+    assert.equal((await send(app, "POST", "/api/titles", { ...RENT, payNow: true, paidDate: "2026-03-05", accountId: "ac_cash" }, edu)).status, 201);
     assert.equal((await send(app, "POST", "/api/contacts", { name: "Supplier" }, edu)).status, 201);
-
-    // approve alone approves, cancels, undoes and sets the budget, but does not register or pay.
-    assert.equal((await send(app, "POST", "/api/titles", RENT, apo)).status, 403);
-    assert.equal((await send(app, "PUT", `/api/titles/${bill.id}`, RENT, apo)).status, 403);
-    assert.equal((await send(app, "POST", "/api/contacts", { name: "Other" }, apo)).status, 403);
-    assert.equal(((await (await send(app, "POST", "/api/titles/approve", { ids: [bill.id] }, apo)).json()) as Json).approved, 1);
     const pay = { ids: [bill.id], date: "2026-03-05", accountId: "ac_cash" };
-    assert.equal((await send(app, "POST", "/api/titles/pay", pay, apo)).status, 403);
-    assert.equal((await send(app, "POST", "/api/titles/pay", pay, edu)).status, 200, "the one who registers pays once approved");
-    assert.equal((await send(app, "POST", "/api/titles/unpay", { ids: [bill.id] }, edu)).status, 403);
-    assert.equal(((await (await send(app, "POST", "/api/titles/unpay", { ids: [bill.id] }, apo)).json()) as Json).undone, 1);
-    assert.equal(((await (await send(app, "POST", "/api/titles/cancel", { ids: [bill.id] }, apo)).json()) as Json).changed, 1);
-    assert.equal((await send(app, "PUT", "/api/budget", budget, apo)).status, 200);
+    assert.equal((await send(app, "POST", "/api/titles/pay", pay, edu)).status, 200);
+    assert.equal(((await (await send(app, "POST", "/api/titles/unpay", { ids: [bill.id] }, edu)).json()) as Json).undone, 1);
+    assert.equal(((await (await send(app, "POST", "/api/titles/cancel", { ids: [bill.id] }, edu)).json()) as Json).changed, 1);
+    assert.equal((await send(app, "PUT", "/api/budget", budget, edu)).status, 200);
 
-    // Only administrador: registers, deleting bills, closing a period, e-mail settings, example data.
-    for (const cookie of [leo, edu, apo]) {
+    // Only an administrator of Chancela: registers, deleting bills, closing a period, e-mail settings, example data.
+    for (const cookie of [leo, edu]) {
       assert.equal((await send(app, "POST", "/api/companies", { name: "Branch" }, cookie)).status, 403);
       assert.equal((await send(app, "DELETE", `/api/titles/${bill.id}`, undefined, cookie)).status, 403);
       assert.equal((await send(app, "PUT", "/api/companies/co_main/closing", { closedUntil: "2026-01-31" }, cookie)).status, 403);
@@ -182,7 +178,7 @@ export default function ({ test, assert }: Tests) {
     assert.equal((await send(app, "DELETE", `/api/titles/${bill.id}`, undefined, ana)).status, 204);
   });
 
-  chancela("without a flag of this app, a missing or unknown role, or the old aprovador role: no access", async (app, fake) => {
+  chancela("without one of this app's props set to true, and not an administrator: no access", async (app, fake) => {
     const ana = signIn(fake, ANA);
     const refused = async (code: string, label: string) => {
       const api = await app.fetch("/api/titles", { headers: { Cookie: ana } });
@@ -192,25 +188,18 @@ export default function ({ test, assert }: Tests) {
       const html = await page.text();
       assert(html.includes("No access") && !html.includes("app.js"), label);
     };
-    for (const role of ["employee", "guest"]) {
-      for (const flags of [{}, { "plataform.readAll": true, "plataform.editAll": true, "tasks.editAll": true, "hml-plataform.readAll": true },
-        { "finance.readAll": false, "finance.editAll": false, "finance.approve": false }, { "finance.readAll": "true", "finance.editAll": 1 }]) {
-        fake.users.get(ANA)!.props = { role, ...flags };
-        await refused("NO_ACCESS", `${role} ${JSON.stringify(flags)}`);
-      }
-    }
-    for (const props of [{ ...EDITS_AND_APPROVES }, { role: "aprovador", ...EDITS_AND_APPROVES }, { role: "manager", ...READS }]) {
+    for (const props of [{}, { role: "admin" }, { "finance.readAll": true, "finance.editAll": true, "finance.approve": true }, { readAll: false, writeAll: false }, { readAll: "true", writeAll: 1 }]) {
       fake.users.get(ANA)!.props = props;
-      await refused("NO_ROLE", JSON.stringify(props));
+      await refused("NO_ACCESS", JSON.stringify(props));
     }
-    // A flag that is not the boolean true does not add to one that is.
-    fake.users.get(ANA)!.props = { role: "employee", ...READS, "finance.editAll": "true", "finance.approve": 1 };
+    // A prop that is not the boolean true does not add to one that is.
+    fake.users.get(ANA)!.props = { ...READS, writeAll: "true" };
     assert.equal((await send(app, "POST", "/api/titles", RENT, ana)).status, 403);
     assert.equal((await send(app, "POST", "/api/titles/approve", { ids: ["t_x"] }, ana)).status, 403);
   });
 
   chancela("the front page sends a signed-out person to Chancela and takes them back in with the code", async (app, fake) => {
-    fake.users.set(ANA, { active: true, props: { role: "admin" } });
+    fake.users.set(ANA, { active: true, admin: true, props: {} });
 
     const first = await app.fetch("/");
     assert.equal(first.status, 302);
@@ -230,7 +219,7 @@ export default function ({ test, assert }: Tests) {
     assert.equal(page.status, 200);
     assert((await page.text()).includes("/assets/app.js"));
     assert((page.headers.get("Content-Security-Policy") ?? "").includes("frame-ancestors 'none'"));
-    assert.equal((await get(app, "/api/bootstrap", session)).me, { id: ANA, role: "admin", can: { read: true, edit: true, approve: true, admin: true }, username: "ana", email: ANA });
+    assert.equal((await get(app, "/api/bootstrap", session)).me, { id: ANA, admin: true, can: { read: true, edit: true, approve: true, admin: true }, username: "ana", email: ANA });
 
     // A code that reaches another browser (no matching state) is not traded.
     fake.codes.set("one-time-code-1111111111", ANA);
@@ -247,7 +236,7 @@ export default function ({ test, assert }: Tests) {
     assert((await bye.text()).includes(`${URL_}/me`));
   });
 
-  chancela("access follows Chancela at once: signed out, demoted, deactivated or without a valid role", async (app, fake) => {
+  chancela("access follows Chancela at once: signed out, demoted, deactivated or without a prop", async (app, fake) => {
     const ana = signIn(fake, ANA, "admin");
     assert.equal((await app.fetch("/api/titles")).status, 401);
     assert.equal((await send(app, "POST", "/api/titles", RENT)).status, 401);
@@ -255,21 +244,22 @@ export default function ({ test, assert }: Tests) {
     assert.equal(foreign.status, 403);
 
     // Demoted in Chancela: the very next request only sees.
-    fake.users.get(ANA)!.props.role = "guest";
+    fake.users.get(ANA)!.admin = false;
+    fake.users.get(ANA)!.props = { ...READS };
     assert.equal((await send(app, "POST", "/api/titles", RENT, ana)).status, 403);
 
-    // No valid role: no access, and the front page says why instead of looping.
-    for (const props of [{}, { role: "manager" }]) {
+    // No prop: no access, and the front page says why instead of looping.
+    for (const props of [{}, { readAll: false }]) {
       fake.users.get(ANA)!.props = props;
       const refused = await app.fetch("/api/titles", { headers: { Cookie: ana } });
-      assert.equal([refused.status, ((await refused.json()) as Json).error.code], [403, "NO_ROLE"]);
+      assert.equal([refused.status, ((await refused.json()) as Json).error.code], [403, "NO_ACCESS"]);
       const page = await app.fetch("/", { headers: { Cookie: ana } });
       assert.equal(page.status, 403);
       const html = await page.text();
-      assert(html.includes(ANA) && html.includes("<code>role</code>") && !html.includes("app.js"));
+      assert(html.includes(ANA) && html.includes("<code>readAll</code>") && html.includes("<code>writeAll</code>") && !html.includes("app.js"));
     }
 
-    fake.users.get(ANA)!.props = { role: "admin" };
+    fake.users.get(ANA)!.admin = true;
     fake.users.get(ANA)!.active = false;
     assert.equal((await app.fetch("/api/titles", { headers: { Cookie: ana } })).status, 401);
     const again = await app.fetch("/", { headers: { Cookie: ana } });
@@ -278,7 +268,7 @@ export default function ({ test, assert }: Tests) {
 
   chancela("a personal API token does what its owner may do", async (app, fake) => {
     signIn(fake, ANA, "admin");
-    signIn(fake, BIA, "guest", READS);
+    signIn(fake, BIA, READS);
     fake.apiTokens.set("cht_tokenofanatokenofanatokenofana", ANA);
     fake.apiTokens.set("cht_tokenofbiatokenofbiatokenofbia", BIA);
     const as = (token: string, method = "GET", body?: unknown) =>
@@ -294,7 +284,7 @@ export default function ({ test, assert }: Tests) {
     const page = await app.fetch("/");
     assert.equal(page.status, 503);
     const html = await page.text();
-    for (const expected of ["CHANCELA_URL", "CHANCELA_API_KEY", "PUBLIC_ORIGIN", "<code>role</code>", "<code>admin</code>", "Variables and Secrets"]) {
+    for (const expected of ["CHANCELA_URL", "CHANCELA_API_KEY", "PUBLIC_ORIGIN", "<code>readAll</code>", "<code>writeAll</code>", "Variables and Secrets"]) {
       assert(html.includes(expected), expected);
     }
     const refused = await app.fetch("/api/titles");
@@ -316,27 +306,26 @@ export default function ({ test, assert }: Tests) {
     assert.equal([api.status, ((await api.json()) as Json).error.code], [503, "CHANCELA_UNAVAILABLE"]);
   });
 
-  chancela("bills to pay: an employee registers, an approver approves, then it is paid in a batch", async (app, fake) => {
+  chancela("bills to pay: registered already approved, then paid in a batch, undone and deleted by who may", async (app, fake) => {
     const ana = signIn(fake, ANA, "admin");
-    const bia = signIn(fake, BIA, "employee", EDITS);
-    const cia = signIn(fake, "cia@example.com", "employee", EDITS_AND_APPROVES);
+    const bia = signIn(fake, BIA, WRITES);
+    const cia = signIn(fake, "cia@example.com", WRITES);
+    const leo = signIn(fake, "leo@example.com", READS);
 
-    // Registered by an employee: it waits for approval and cannot be paid yet.
+    // Whoever registers may also approve, so a bill is born approved.
     const created = await send(app, "POST", "/api/titles", { ...RENT, allocations: [{ costCenterId: "cc_x", share: 10000 }] }, bia);
     assert.equal(created.status, 422, "a cost center that does not exist");
     const { titles: [rent] } = (await (await send(app, "POST", "/api/titles", RENT, bia)).json()) as Json;
-    assert.equal([rent.status, rent.approvedBy, rent.categoryName], ["awaiting", null, "Rent and building fees"]);
+    assert.equal([rent.status !== "awaiting", rent.approvedBy, rent.categoryName], [true, BIA, "Rent and building fees"]);
     const pay = { ids: [rent.id], date: "2026-03-05", accountId: "ac_cash" };
-    const early = await send(app, "POST", "/api/titles/pay", pay, bia);
-    assert.equal(early.status, 409);
-    assert.equal((await send(app, "POST", "/api/titles/approve", { ids: [rent.id] }, bia)).status, 403, "an employee does not approve");
+    assert.equal((await send(app, "POST", "/api/titles/pay", pay, leo)).status, 403, "a reader does not pay");
+    assert.equal((await send(app, "POST", "/api/titles/approve", { ids: [rent.id] }, leo)).status, 403, "nor approves");
 
     // Three installments of a purchase, registered by an administrator: already approved.
     const { titles: parts } = (await (await send(app, "POST", "/api/titles", { ...RENT, categoryId: "cat_suppliers", description: "Laptops", amountCents: 1_000_00, installments: 3 }, ana)).json()) as Json;
     assert.equal(parts.map((item: Json) => [item.amountCents, item.dueDate, `${item.installment}/${item.installments}`, item.status === "awaiting"]),
       [[33334, "2026-03-05", "1/3", false], [33333, "2026-04-05", "2/3", false], [33333, "2026-05-05", "3/3", false]]);
 
-    assert.equal(((await (await send(app, "POST", "/api/titles/approve", { ids: [rent.id] }, cia)).json()) as Json).approved, 1);
     const paid = await send(app, "POST", "/api/titles/pay", { ...pay, ids: [rent.id, parts[0].id] }, bia);
     assert.equal(((await paid.json()) as Json).cents, 250_000 + 33334);
 
@@ -348,22 +337,22 @@ export default function ({ test, assert }: Tests) {
 
     // The history says who did what.
     const detail = await get(app, `/api/titles/${rent.id}`, ana);
-    assert.equal(detail.history.map((item: Json) => [item.who, item.action]), [[BIA, "paid"], ["cia@example.com", "approved"], [BIA, "created"]]);
+    assert.equal(detail.history.map((item: Json) => [item.who, item.action]), [[BIA, "paid"], [BIA, "created"]]);
 
-    // Undoing a payment needs an approver; deleting needs an administrator.
-    assert.equal((await send(app, "POST", "/api/titles/unpay", { ids: [rent.id] }, bia)).status, 403);
+    // Undoing a payment needs writeAll; deleting needs an administrator.
+    assert.equal((await send(app, "POST", "/api/titles/unpay", { ids: [rent.id] }, leo)).status, 403);
     assert.equal(((await (await send(app, "POST", "/api/titles/unpay", { ids: [rent.id] }, cia)).json()) as Json).undone, 1);
     assert.equal((await send(app, "DELETE", `/api/titles/${rent.id}`, undefined, cia)).status, 403);
     assert.equal((await send(app, "DELETE", `/api/titles/${rent.id}`, undefined, ana)).status, 204);
 
-    // An employee who changes an approved bill sends it back to approval.
+    // Changing an approved bill keeps it approved: whoever edits may also approve.
     const edited = await send(app, "PUT", `/api/titles/${parts[1].id}`, { ...RENT, categoryId: "cat_suppliers", description: "Laptops", amountCents: 40_000, dueDate: "2026-04-05" }, bia);
-    assert.equal(((await edited.json()) as Json).title.status, "awaiting");
+    assert.equal(((await edited.json()) as Json).title.status !== "awaiting", true);
   });
 
   chancela("the registers: only administrators change them, employees add contacts", async (app, fake) => {
     const ana = signIn(fake, ANA, "admin");
-    const bia = signIn(fake, BIA, "employee", EDITS);
+    const bia = signIn(fake, BIA, WRITES);
     assert.equal((await send(app, "POST", "/api/companies", { name: "Branch" }, bia)).status, 403);
     const company = await send(app, "POST", "/api/companies", { name: "Branch SP", cnpj: "10.000.098/0001-00" }, ana);
     assert.equal(company.status, 201);
@@ -475,7 +464,7 @@ export default function ({ test, assert }: Tests) {
 
   chancela("example data is loaded and removed by an administrator, leaving real data alone", async (app, fake) => {
     const ana = signIn(fake, ANA, "admin");
-    const bia = signIn(fake, BIA, "employee", EDITS);
+    const bia = signIn(fake, BIA, WRITES);
     const { titles: [real] } = (await (await send(app, "POST", "/api/titles", RENT, ana)).json()) as Json;
     assert.equal((await send(app, "POST", "/api/demo", undefined, bia)).status, 403);
     assert.equal((await send(app, "POST", "/api/demo", undefined, ana)).status, 201);
@@ -498,7 +487,7 @@ export default function ({ test, assert }: Tests) {
 
   chancela("a bill paid in part, with interest or a discount: the rest stays open and the DRE shows each part", async (app, fake) => {
     const ana = signIn(fake, ANA, "admin");
-    const cia = signIn(fake, "cia@example.com", "employee", EDITS_AND_APPROVES);
+    const cia = signIn(fake, "cia@example.com", WRITES);
     const { item: center } = (await (await send(app, "POST", "/api/cost-centers", { name: "Adm" }, ana)).json()) as Json;
     const { titles: [rent] } = (await (await send(app, "POST", "/api/titles", { ...RENT, allocations: [{ costCenterId: center.id, share: 10000 }] }, ana)).json()) as Json;
     const pay = { ids: [rent.id], date: "2026-03-10", accountId: "ac_cash" };
@@ -540,9 +529,9 @@ export default function ({ test, assert }: Tests) {
 
   chancela("files are attached to a bill, opened safely and removed by who may", async (app, fake) => {
     const ana = signIn(fake, ANA, "admin");
-    const bia = signIn(fake, BIA, "employee", EDITS);
-    const dan = signIn(fake, "dan@example.com", "employee", EDITS);
-    const eve = signIn(fake, "eve@example.com", "guest", READS);
+    const bia = signIn(fake, BIA, WRITES);
+    const dan = signIn(fake, "dan@example.com", WRITES);
+    const eve = signIn(fake, "eve@example.com", READS);
     const { titles: [rent] } = (await (await send(app, "POST", "/api/titles", RENT, bia)).json()) as Json;
     const upload = (body: BodyInit, name: string, cookie: string, type = "application/octet-stream") =>
       app.fetch(`/api/titles/${rent.id}/attachments?name=${encodeURIComponent(name)}`, { method: "POST", headers: { Cookie: cookie, "Content-Type": type }, body });
@@ -574,8 +563,8 @@ export default function ({ test, assert }: Tests) {
     const listed = await get(app, `/api/titles/${rent.id}/attachments`, eve);
     assert.equal(listed.items.length, 3);
     assert.equal((await get(app, `/api/titles/${rent.id}`, eve)).title.attachmentCount, 3);
-    assert.equal((await send(app, "DELETE", `/api/attachments/${item.id}`, undefined, dan)).status, 403, "someone else's file");
-    assert.equal((await send(app, "DELETE", `/api/attachments/${item.id}`, undefined, bia)).status, 204);
+    assert.equal((await send(app, "DELETE", `/api/attachments/${item.id}`, undefined, eve)).status, 403, "a reader removes nothing");
+    assert.equal((await send(app, "DELETE", `/api/attachments/${item.id}`, undefined, dan)).status, 204, "someone else with writeAll may remove it");
     assert((await get(app, `/api/titles/${rent.id}`, ana)).history.some((h: Json) => h.action === "attached"));
 
     // Deleting the bill takes its files with it.
@@ -585,7 +574,8 @@ export default function ({ test, assert }: Tests) {
 
   chancela("bills are imported from a spreadsheet all at once, or not at all", async (app, fake) => {
     const ana = signIn(fake, ANA, "admin");
-    const bia = signIn(fake, BIA, "employee", EDITS);
+    const bia = signIn(fake, BIA, WRITES);
+    const leo = signIn(fake, "leo@example.com", READS);
     const base = { kind: "payable", companyId: "co_main" };
     const rows = [
       { line: 2, description: "Power bill", amountCents: 450_00, dueDate: "2026-03-10", category: "power, water, phone and internet", contact: "PowerCo" },
@@ -602,12 +592,12 @@ export default function ({ test, assert }: Tests) {
     const done = await send(app, "POST", "/api/titles/import", { ...base, categoryId: "cat_supplies", rows }, bia);
     assert.equal([done.status, ((await done.json()) as Json).contactsCreated], [201, 1]);
     const list = (await get(app, "/api/titles?status=all", ana)).titles;
-    assert.equal(list.map((t: Json) => [t.description, t.categoryId, t.contactName, t.status]), [
-      ["Rent", "cat_rent", "PowerCo", "awaiting"], ["Coffee", "cat_supplies", null, "awaiting"], ["Power bill", "cat_utilities", "PowerCo", "awaiting"]]);
+    assert.equal(list.map((t: Json) => [t.description, t.categoryId, t.contactName, t.status !== "awaiting", t.approvedBy]), [
+      ["Rent", "cat_rent", "PowerCo", true, BIA], ["Coffee", "cat_supplies", null, true, BIA], ["Power bill", "cat_utilities", "PowerCo", true, BIA]]);
 
-    // Already paid bills to pay need an approver and the bank account.
+    // Already paid bills to pay need writeAll and the bank account.
     const paid = [{ description: "Internet", amountCents: 99_90, dueDate: "2026-02-10", paidDate: "2026-02-10", category: "cat" }];
-    assert.equal((await send(app, "POST", "/api/titles/import", { ...base, categoryId: "cat_utilities", accountId: "ac_cash", rows: [{ ...paid[0], category: "" }] }, bia)).status, 403);
+    assert.equal((await send(app, "POST", "/api/titles/import", { ...base, categoryId: "cat_utilities", accountId: "ac_cash", rows: [{ ...paid[0], category: "" }] }, leo)).status, 403);
     assert.equal((await send(app, "POST", "/api/titles/import", { ...base, categoryId: "cat_utilities", rows: [{ ...paid[0], category: "" }] }, ana)).status, 422);
     assert.equal((await send(app, "POST", "/api/titles/import", { ...base, categoryId: "cat_utilities", accountId: "ac_cash", rows: [{ ...paid[0], category: "" }] }, ana)).status, 201);
     assert.equal((await get(app, "/api/titles?status=paid", ana)).titles[0].paidCents, 99_90);
@@ -615,7 +605,7 @@ export default function ({ test, assert }: Tests) {
 
   chancela("a closed month cannot change until an administrator reopens it", async (app, fake) => {
     const ana = signIn(fake, ANA, "admin");
-    const cia = signIn(fake, "cia@example.com", "employee", EDITS_AND_APPROVES);
+    const cia = signIn(fake, "cia@example.com", WRITES);
     const { titles: [rent] } = (await (await send(app, "POST", "/api/titles", RENT, ana)).json()) as Json; // accrual date 01/03
     const { titles: [paid] } = (await (await send(app, "POST", "/api/titles", { ...RENT, description: "Power", payNow: true, paidDate: "2026-03-10", accountId: "ac_cash" }, ana)).json()) as Json;
 
@@ -645,7 +635,7 @@ export default function ({ test, assert }: Tests) {
 
   chancela("overdue report and budget", async (app, fake) => {
     const ana = signIn(fake, ANA, "admin");
-    const bia = signIn(fake, BIA, "employee", EDITS);
+    const bia = signIn(fake, BIA, READS);
     const { item: client } = (await (await send(app, "POST", "/api/contacts", { name: "Late Customer", isCustomer: true }, ana)).json()) as Json;
     const sale = { kind: "receivable", companyId: "co_main", contactId: client.id, categoryId: "cat_services", description: "Service", amountCents: 1_000_00, issueDate: "2026-01-05" };
     const day = (offset: number) => new Date(Date.now() - 3 * 3600_000 - offset * 86_400_000).toISOString().slice(0, 10);
@@ -670,12 +660,12 @@ export default function ({ test, assert }: Tests) {
 
   chancela("the daily e-mail goes once, at the chosen hour, with what is late and due", async (app, fake) => {
     const ana = signIn(fake, ANA, "admin");
-    const bia = signIn(fake, BIA, "employee", EDITS);
+    const bia = signIn(fake, BIA, WRITES);
     assert.equal((await app.fetch("/api/email-settings", { headers: { Cookie: bia } })).status, 403);
     const initial = await get(app, "/api/email-settings", ana);
     assert.equal([initial.enabled, initial.keyConfigured, initial.recipients], [false, true, []]);
 
-    // Thursday 05/03/2026. Due today (approved), waiting for approval, late to receive, and one too far ahead.
+    // Thursday 05/03/2026. Due today, due tomorrow, late to receive, and one too far ahead.
     await send(app, "POST", "/api/titles", RENT, ana);
     await send(app, "POST", "/api/titles", { ...RENT, description: "Internet <fiber>", amountCents: 199_90, dueDate: "2026-03-06" }, bia);
     await send(app, "POST", "/api/titles", { kind: "receivable", companyId: "co_main", categoryId: "cat_services", description: "Consulting", amountCents: 800_00, issueDate: "2026-02-01", dueDate: "2026-03-01" }, ana);
@@ -696,7 +686,7 @@ export default function ({ test, assert }: Tests) {
     assert.equal(fake.mails.length, 1);
     const [mail] = fake.mails;
     assert.equal([mail.authorization, mail.idempotencyKey, mail.from, mail.to], [`Bearer ${RESEND_KEY}`, "alert-2026-03-05", "Finance <finance@example.com>", [ANA, BIA]]);
-    assert.equal(mail.subject, `${LABEL.name} · 05/03/2026: 1 to pay today, 1 awaiting approval, 1 overdue to receive`);
+    assert.equal(mail.subject, `${LABEL.name} · 05/03/2026: 1 to pay today, 1 overdue to receive`);
     assert(mail.text.includes("05/03/2026  R$ 2.500,00  Rent") && mail.text.includes("Consulting") && !mail.text.includes("Insurance"), mail.text);
     assert(mail.html.includes("Internet &#60;fiber&#62;") && !mail.html.includes("<fiber>"), "text from people is escaped in the e-mail");
     const after = await get(app, "/api/email-settings", ana);

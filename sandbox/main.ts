@@ -19,8 +19,8 @@ import { titleRoutes } from "./titles.ts";
  * Finance Manager: the finances of a company, or of a group of companies (one per CNPJ).
  *
  * It keeps no users of its own. People sign in at Chancela, the organization's user
- * directory, and props there decide what they may do here: `role` and the flags
- * `finance.readAll`, `finance.editAll` and `finance.approve`. How to set it up is in the README.
+ * directory. Its administrators may do everything here; everyone else only what this
+ * app's props in Chancela give them: `readAll` and `writeAll`. How to set it up is in the README.
  *
  *   chancela.ts     the only file that talks to Chancela
  *   auth.ts         who is making a request (cookie or API token) and what they may do

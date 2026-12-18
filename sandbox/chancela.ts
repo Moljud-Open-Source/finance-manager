@@ -3,33 +3,12 @@ import { PUBLIC_ORIGIN, publicOrigin } from "./http.ts";
 
 // The only file that talks to Chancela (https://github.com/Moljud-Open-Source/Chancela),
 // the organization's user directory. This app keeps no accounts, passwords or sessions
-// of its own: on every request it asks Chancela who the person is and reads the prop
-// `role` and the flags of this app (`finance.*`), nothing else.
+// of its own: on every request it asks Chancela who the person is, whether they are an
+// administrator there, and the two props of this app, `readAll` and `writeAll`.
 //
 // Two secrets configure it (see the README, "Setup"):
 //   CHANCELA_URL      the address of the Chancela installation
 //   CHANCELA_API_KEY  the credential (chk_…) of this app, created in Chancela's panel
-
-/**
- * The values of the prop `role`. Anything else means no access here.
- * - `admin` may do everything;
- * - `employee` and `guest` may do only what this app's flags give them (here they are the same).
- */
-export type Role = "admin" | "employee" | "guest";
-const ROLES: readonly string[] = ["admin", "employee", "guest"];
-
-/**
- * Earlier Portuguese values of `role`, still accepted so that a directory set up with them
- * keeps working. They mean exactly the same as their English counterparts.
- */
-const LEGACY_ROLES: Readonly<Record<string, Role>> = { administrador: "admin", funcionario: "employee", visitante: "guest" };
-
-/** The role a prop value names, or null when it names none. */
-export function roleOf(value: unknown): Role | null {
-  if (typeof value !== "string") return null;
-  if (ROLES.includes(value)) return value as Role;
-  return Object.hasOwn(LEGACY_ROLES, value) ? LEGACY_ROLES[value] : null;
-}
 
 /**
  * What a person may do here. Each is a separate yes or no:
@@ -38,35 +17,47 @@ export function roleOf(value: unknown): Role | null {
  * - approve: approve bills to pay, cancel them, undo payments, set the budget;
  * - admin: the registers (companies, bank accounts, categories, cost centers),
  *   deleting bills, closing a period, the e-mail settings and the example data.
- * `edit` and `approve` both include `read`; neither includes the other, so whoever
- * registers a bill is not, by that alone, the one who approves it.
+ * `writeAll` gives `edit` and `approve` together; an administrator of Chancela has all four.
  */
 export type Permission = "read" | "edit" | "approve" | "admin";
 export type Can = Record<Permission, boolean>;
 
-/** The flags of this app in Chancela. Flags of other apps are never read. */
-export const FLAGS = { read: "finance.readAll", edit: "finance.editAll", approve: "finance.approve" } as const;
-export const ROLE_PROP = "role";
-
-const NOTHING: Can = { read: false, edit: false, approve: false, admin: false };
-
-/** `role` is null for someone Chancela knows but who has no valid `role` prop: no access here. */
-export type Identity = { email: string; role: Role | null; can: Can };
+/** The props of this app in Chancela. The app defines them itself (see `SCHEMA`); nothing else is read. */
+export const PROPS = { read: "readAll", write: "writeAll" } as const;
 
 /**
- * The role and the permissions in Chancela's props. `admin` may do everything and
- * its flags are ignored; `employee` and `guest` only what the flags give. A flag
- * grants only when its value is the boolean `true`.
+ * The schema this app sends to Chancela when it starts (`PUT /api/v1/schema`). It is
+ * the definition of this app's props: Chancela keeps it and administrators fill the
+ * values in, per user, in its panel. Sending the same document again changes nothing.
  */
-export function accessOf(props: unknown): { role: Role | null; can: Can } {
+export const SCHEMA = {
+  type: "object",
+  properties: {
+    [PROPS.read]: { type: "boolean", default: false, description: "Signs in and sees everything.", "x-chancela-selfVisible": true },
+    [PROPS.write]: {
+      type: "boolean", default: false, "x-chancela-selfVisible": true,
+      description: "Registers, pays, approves and cancels bills, reconciles, attaches files, imports spreadsheets and sets the budget. Includes readAll.",
+    },
+  },
+} as const;
+
+const NOTHING: Can = { read: false, edit: false, approve: false, admin: false };
+const EVERYTHING: Can = { read: true, edit: true, approve: true, admin: true };
+
+/** `admin` is whether Chancela says the person is one of its administrators (the root included). */
+export type Identity = { email: string; admin: boolean; can: Can };
+
+/**
+ * What Chancela's answer gives: an administrator of Chancela may do everything here;
+ * anyone else only what this app's props give. A prop grants only when its value is
+ * the boolean `true`.
+ */
+export function accessOf(admin: unknown, props: unknown): { admin: boolean; can: Can } {
+  if (admin === true) return { admin: true, can: EVERYTHING };
   const all = typeof props === "object" && props !== null && !Array.isArray(props) ? (props as Record<string, unknown>) : {};
-  const role = roleOf(all[ROLE_PROP]);
-  if (!role) return { role: null, can: NOTHING };
-  if (role === "admin") return { role, can: { read: true, edit: true, approve: true, admin: true } };
   const flag = (name: string) => Object.hasOwn(all, name) && all[name] === true;
-  const edit = flag(FLAGS.edit);
-  const approve = flag(FLAGS.approve);
-  return { role, can: { read: flag(FLAGS.read) || edit || approve, edit, approve, admin: false } };
+  const write = flag(PROPS.write);
+  return { admin: false, can: write ? { read: true, edit: true, approve: true, admin: false } : flag(PROPS.read) ? { ...NOTHING, read: true } : NOTHING };
 }
 
 /**
@@ -127,7 +118,7 @@ export function configProblems(ctx: Ctx): string[] {
 
 type Answer = { status: number; data: Record<string, unknown> };
 
-async function call(ctx: Ctx, method: "GET" | "POST", path: string, body?: unknown): Promise<Answer> {
+async function call(ctx: Ctx, method: "GET" | "POST" | "PUT", path: string, body?: unknown): Promise<Answer> {
   const base = chancelaUrl(ctx);
   const key = credential(ctx);
   if (!base || !key || configProblems(ctx).length > 0) throw new ChancelaError("NOT_CONFIGURED");
@@ -152,8 +143,26 @@ const text = (value: unknown): string | null => (typeof value === "string" && va
 function identity(data: Record<string, unknown>): Identity {
   const email = text(data.email);
   if (!email) throw new ChancelaError("UNAVAILABLE", "answer without e-mail");
-  return { email: email.toLowerCase(), ...accessOf(data.props) };
+  return { email: email.toLowerCase(), ...accessOf(data.admin, data.props) };
 }
+
+// The schema is sent once per instance of the server, before the first question about
+// a person. A failure is forgotten, so the next request tries again, and never stops
+// the sign-in: without the schema, Chancela still says who the person is and whether
+// they are an administrator.
+let schemaSent: Promise<void> | null = null;
+function ensureSchema(ctx: Ctx): Promise<void> {
+  schemaSent ??= call(ctx, "PUT", "/schema", SCHEMA).then(({ status }) => {
+    if (status !== 200) throw new ChancelaError("UNAVAILABLE", `schema refused with status ${status}`);
+  }).catch((error) => {
+    schemaSent = null;
+    throw error;
+  });
+  return schemaSent.catch(() => undefined);
+}
+
+/** Sends this app's schema to Chancela, for the tests and for whoever wants it before the first sign-in. */
+export const defineSchema = ensureSchema;
 
 /**
  * What Chancela says about a browser: who is signed in, or where to send them.
@@ -166,6 +175,7 @@ export type Session = { who: Identity | null; next: string | null; setCookie: st
 
 /** `token` is this app's own cookie or the one-time code that just arrived; `returnUrl` is where the person is. */
 export async function resolveSession(ctx: Ctx, token: string | null, returnUrl?: string): Promise<Session> {
+  await ensureSchema(ctx);
   const { status, data } = await call(ctx, "POST", "/sessions/resolve", { token, ...(returnUrl ? { return_url: returnUrl } : {}) });
   // 422: this address is not among the app's sites in Chancela. A setup problem, like a wrong credential.
   if (status === 422) throw new ChancelaError("REFUSED", "site not registered", "SITE");
@@ -175,6 +185,7 @@ export async function resolveSession(ctx: Ctx, token: string | null, returnUrl?:
 
 /** Who holds a personal API token (`cht_…`) made in Chancela for this app, or null. */
 export async function resolveApiToken(ctx: Ctx, token: string): Promise<Identity | null> {
+  await ensureSchema(ctx);
   const { status, data } = await call(ctx, "POST", "/tokens/resolve", { token });
   if (status !== 200) throw new ChancelaError("UNAVAILABLE", `status ${status}`);
   return data.valid === true ? identity(data) : null;

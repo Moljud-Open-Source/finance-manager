@@ -1,16 +1,16 @@
 import type { Server } from "../deps/server.ts";
-import { ChancelaError, configProblems, resolveApiToken, resolveSession, type Can, type Identity, type Permission, type Refusal, type Role, type Trouble } from "./chancela.ts";
+import { ChancelaError, configProblems, PROPS, resolveApiToken, resolveSession, type Can, type Identity, type Permission, type Refusal, type Trouble } from "./chancela.ts";
 import type { Ctx } from "./http.ts";
 import { cookie, empty, fail, ownOrigin, sameOrigin } from "./http.ts";
 
 // Who is making a request. Nothing is stored here: the browser holds a token
 // that Chancela issued for this app (a cookie), a script holds a personal API
 // token made in Chancela (`Authorization: Bearer cht_…`), and either way
-// Chancela is asked on every request. Signing out there, being deactivated or
-// losing the `role` prop or a flag takes effect at once.
+// Chancela is asked on every request. Signing out there, being deactivated, or
+// losing the administrator flag or a prop takes effect at once.
 
-/** The e-mail is the id of a person. `username` is the part before the @, used as the name on screen. `can` is what they may do (see `Permission`). */
-export type User = { id: string; role: Role; can: Can; username: string; email: string };
+/** The e-mail is the id of a person. `username` is the part before the @, used as the name on screen. `admin` is whether Chancela says so; `can` is what they may do (see `Permission`). */
+export type User = { id: string; admin: boolean; can: Can; username: string; email: string };
 
 /** The cookie Chancela's sign-in gives this app. Its name and attributes come from Chancela. */
 export const SESSION_COOKIE = "chancela_app_session";
@@ -58,8 +58,8 @@ function bearer(request: Request): string | null {
 
 const NEEDS: Record<Permission, string> = {
   read: "Your user has no access to this app.",
-  edit: "Your user may not register or pay bills. Ask a Chancela administrator for the flag finance.editAll.",
-  approve: "Your user may not approve, cancel or undo payments. Ask a Chancela administrator for the flag finance.approve.",
+  edit: "Your user may not register or pay bills. Ask a Chancela administrator for this app's prop writeAll.",
+  approve: "Your user may not approve, cancel or undo payments. Ask a Chancela administrator for this app's prop writeAll.",
   admin: "Only administrators may do this.",
 };
 
@@ -87,10 +87,9 @@ export function signedIn(ctx: Ctx, handler: Guarded, needed: Permission = "read"
     }
     if (!who && apiToken !== null) return fail(401, "INVALID_TOKEN", "Invalid, expired or revoked API token. Create another one in your Chancela profile.");
     if (!who) return fail(401, "NOT_SIGNED_IN", "Your session ended. Sign in again.");
-    if (!who.role) return fail(403, "NO_ROLE", "Your user has no access to this app. Ask a Chancela administrator to set the prop role and to give this app permission to read it.");
-    if (!who.can.read) return fail(403, "NO_ACCESS", "Your user has no access to this app. Ask a Chancela administrator for one of the flags finance.readAll, finance.editAll or finance.approve, and to give this app permission to read it.");
+    if (!who.can.read) return fail(403, "NO_ACCESS", `Your user has no access to this app. Ask a Chancela administrator to tick ${PROPS.read} or ${PROPS.write} for your user in this app, or to make you an administrator.`);
     if (!who.can[needed]) return fail(403, "FORBIDDEN", NEEDS[needed]);
-    return handler(request, { id: who.email, role: who.role, can: who.can, username: nameOf(who.email), email: who.email }, params);
+    return handler(request, { id: who.email, admin: who.admin, can: who.can, username: nameOf(who.email), email: who.email }, params);
   };
 }
 

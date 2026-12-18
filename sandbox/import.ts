@@ -89,7 +89,7 @@ export function importRoutes(server: Server, ctx: Ctx): void {
     if (closed) return fail(409, "PERIOD_CLOSED", closed);
     const approver = user.can.approve;
     if (kind === "payable" && !approver && rows.some((row) => row.paidDate)) {
-      return fail(403, "NEEDS_APPROVAL", "Bills to pay that are already paid can only be imported by someone who may also approve (flag finance.approve). Remove the payment column or ask someone who approves.");
+      return fail(403, "NEEDS_APPROVAL", "Bills to pay that are already paid can only be imported by someone who may also approve (the prop writeAll). Remove the payment column or ask someone who approves.");
     }
 
     const now = Date.now();

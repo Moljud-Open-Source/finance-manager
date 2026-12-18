@@ -20,7 +20,7 @@ const MAX_RECIPIENTS = 20;
 const PER_SECTION = 10;
 
 /** Who signs the history for what the app does by itself. */
-const SYSTEM: User = { id: "system", role: "admin", can: { read: true, edit: true, approve: true, admin: true }, username: "system", email: "system (automatic alert)" };
+const SYSTEM: User = { id: "system", admin: true, can: { read: true, edit: true, approve: true, admin: true }, username: "system", email: "system (automatic alert)" };
 
 type Settings = {
   enabled: boolean;

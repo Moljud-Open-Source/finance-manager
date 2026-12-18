@@ -2,7 +2,7 @@
 
 The finances of a Brazilian company, or of a group of companies (one per CNPJ): bills to pay and to receive with approval, batch payments, bank reconciliation from OFX statements, actual and forecast cash flow, income statement (DRE), cost centers with splits, overdue receivables, budget, month closing, daily e-mail alerts and a history of everything that was done.
 
-Finance Manager **keeps no users, passwords or sessions**. All of that comes from [Chancela](https://github.com/Moljud-Open-Source/Chancela), the organization's user directory: someone who signs in to Chancela is signed in here too. On every request Finance Manager asks Chancela who the person is, so signing out there, being deactivated or changing role takes effect at once.
+Finance Manager **keeps no users, passwords or sessions**. All of that comes from [Chancela](https://github.com/Moljud-Open-Source/Chancela), the organization's user directory: someone who signs in to Chancela is signed in here too. On every request Finance Manager asks Chancela who the person is, so signing out there, being deactivated or losing a permission takes effect at once.
 
 It is built on [Redoma](https://github.com/Moljud-Open-Source/Redoma) and runs on Cloudflare Workers (the free plan is enough) or on a Linux server. The interface is in English; money is in Brazilian reais, dates are shown as dd/mm/yyyy and "today" is Brasília time.
 
@@ -11,32 +11,27 @@ It is built on [Redoma](https://github.com/Moljud-Open-Source/Redoma) and runs o
 | You want to | Read |
 |---|---|
 | Install Finance Manager | [Setup](#setup), below |
-| Know who may do what | [Who may do what](#who-may-do-what-the-role-prop-and-the-finance-flags) |
+| Know who may do what | [Who may do what](#who-may-do-what-administrators-of-chancela-readall-and-writeall) |
 | See what each screen does | [How it works](#how-it-works) |
 | Send the daily e-mail | [E-mail alerts (Resend)](#e-mail-alerts-resend) |
 | Call the API from a script | [API](#api) |
 | Know what is protected and what is your responsibility | [SECURITY.md](SECURITY.md) |
 | Run, test or publish from a terminal | [On your computer](#on-your-computer) and [redoma/README.md](redoma/README.md) |
 
-## Who may do what: the `role` prop and the `finance.*` flags
+## Who may do what: administrators of Chancela, `readAll` and `writeAll`
 
-From Chancela, Finance Manager reads only the prop `role` and its own three flags. [docs/chancela-schema.json](docs/chancela-schema.json) defines them; import it in Chancela (**Schema → Import**), or add the same keys to the schema you already have.
+Finance Manager reads two things from Chancela: whether the person is an **administrator of Chancela**, and its own two props, **`readAll`** and **`writeAll`**. The props belong to this app: Finance Manager defines them in Chancela by itself (it sends its schema the first time it asks Chancela about someone), and a Chancela administrator ticks them per user, under this app, in Chancela's panel.
 
 | In Chancela | What the person does here |
 |---|---|
-| `role` = `admin` | Everything, with no flag needed (the flags are ignored). Only admins: the registers (companies, bank accounts, categories, cost centers), deleting bills, closing a period, e-mail alerts and example data |
-| `finance.readAll` | Signs in and sees everything |
-| `finance.editAll` | Registers bills to pay and to receive (also from a spreadsheet), adds customers and suppliers, pays approved bills, attaches files (and removes the ones they attached), records transfers and reconciles statements. Includes `finance.readAll` |
-| `finance.approve` | Approves bills to pay, cancels and reactivates bills, undoes payments, deletes transfers and sets the budget. Includes `finance.readAll` |
-| `role` = `employee` or `guest` with none of these flags | Does not get in. The front page explains why |
-| `role` missing or any other value | Does not get in. The front page explains why |
+| Administrator of Chancela | Everything, whatever the props say. Only administrators: the registers (companies, bank accounts, categories, cost centers), deleting bills, closing a period, e-mail alerts and example data |
+| `writeAll` | Registers bills to pay and to receive (also from a spreadsheet), adds customers and suppliers, pays, approves, cancels and reactivates bills, undoes payments, attaches and removes files, records and deletes transfers, reconciles statements and sets the budget. Includes `readAll` |
+| `readAll` | Signs in and sees everything |
+| Neither, and not an administrator | Does not get in. The front page explains why |
 
-- `employee` and `guest` only do what the flags give; here the two are the same.
-- A flag counts only with the boolean value `true`. Missing, false, the text `"true"` or the number 1 give nothing. Flags of other systems do not count here.
-- `finance.editAll` and `finance.approve` are separate on purpose: whoever registers a bill does not approve it. Neither includes the other. A bill to pay registered by someone without `finance.approve` stays "Awaiting approval".
-- Both (`finance.editAll` and `finance.approve`) are needed to change a bill that is already paid, to register or import a bill to pay that is already paid, and to remove someone else's attachment.
+- A prop counts only with the boolean value `true`. Missing, false, the text `"true"` or the number 1 give nothing.
 - The server decides; the screen only hides the buttons the person cannot use.
-- The Portuguese role names of older schemas (`administrador`, `funcionario`, `visitante`) are still accepted, as `admin`, `employee` and `guest`.
+- Bills to pay are born approved, because whoever may register one may also approve it. "Awaiting approval" still exists as a state (a bill can be sent back to it only by data from before this version) and such a bill cannot be paid until someone with `writeAll` approves it.
 
 The e-mail identifies the person, and every bill records who created it and who changed it last.
 
@@ -49,13 +44,12 @@ The e-mail identifies the person, and every bill records who created it and who 
    - `theme.css`: the colors and the fonts, for the light and the dark theme;
    - `logo.svg` (for light backgrounds), `logo-dark.svg` (for dark backgrounds) and `favicon.svg`.
 
-3. **In Chancela** (you need a running [Chancela](https://github.com/Moljud-Open-Source/Chancela)):
-   - in **Schema**, import [docs/chancela-schema.json](docs/chancela-schema.json) (it brings `role` and the flags);
-   - in **Apps → Create app**, name it (for example "Finance") and copy the credential (`chk_…`), which is shown only once. Then, in the app:
-     - in *Permissions per prop*, tick **Read** on `role`, `finance.readAll`, `finance.editAll` and `finance.approve`, and on no other prop (do not tick Write);
-     - in *Sites of this app*, write the address of Finance Manager, such as `https://finance.yourcompany.com`;
-     - tick **Allow personal API tokens** if someone will use the [API](#api);
-   - in **Users**, give each person a `role` and the flags they need.
+3. **In Chancela** (you need a running [Chancela](https://github.com/Moljud-Open-Source/Chancela)), in **Apps → Create app**, name it (for example "Finance") and copy the credential (`chk_…`), which is shown only once. Then, in the app:
+   - in *Sites of this app*, write the address of Finance Manager, such as `https://finance.yourcompany.com`;
+   - leave every power unticked: Finance Manager only reads;
+   - tick **Allow personal API tokens** if someone will use the [API](#api).
+
+   The props come later: once Finance Manager is published with the secrets of step 5 and someone opens it, it sends its schema (`readAll` and `writeAll`) to Chancela, and the two appear under this app in each user's page. Administrators of Chancela need nothing ticked.
 
 4. **Create the Worker.** In the [Cloudflare dashboard](https://dash.cloudflare.com): **Workers & Pages** → **Create application** → **GitHub** → pick your repository. For the project name, use the `name` written in `wrangler.jsonc`. Leave the build command empty, keep the deploy command it suggests, and press **Save and Deploy**.
 
@@ -78,11 +72,11 @@ From then on, every push to the main branch publishes the new version. The setti
 - **Bank accounts**: of each company, with an opening balance on a date. Today's balance is the opening balance plus what was paid and received through it, plus and minus the transfers.
 - **Categories**: the chart of accounts. A ready-made one comes with the app; each category belongs to a line of the income statement.
 - **Bills to pay and to receive**: with supplier or customer, category, accrual date (the month it counts in the income statement), due date, document, notes and a split across cost centers (it must add up to 100%). They may be split into installments (the amount is divided) or repeated every month (recurring).
-- **Approval**: a bill to pay registered by someone without `finance.approve` stays "Awaiting approval" and cannot be paid before that. If someone without `finance.approve` changes an approved bill, it goes back to approval. Bills registered by someone with `finance.approve`, and by admins, are born approved.
+- **Approval**: bills to pay are born approved, since whoever registers one may also approve it. A bill still "Awaiting approval" (from before this version) cannot be paid until someone with `writeAll` approves it.
 - **Paying**: pay or receive a bill (or several at once, of the same company) giving the date and the bank account. A single bill may be paid with **interest and fines** or with a **discount**: in the income statement they show up in financial expenses and income ("Interest and fines paid", "Discounts obtained", "Interest and fines received", "Discounts given"), and the bill's category keeps only its own amount.
 - **Partial payment**: pay only part of a bill. The paid part stays in the bill and the rest becomes a new open bill, with the same due date, supplier, category, approval and split. Undoing the payment joins the two again (if the rest was already paid, undo that first).
 - **Boleto barcode line**: pasting the *linha digitável* in the form fills in the amount and the due date, and the check digits are verified (it catches typos). It works for bank boletos (47 digits) and utility and tax bills (48 digits; for those, the amount only). The code stays in the bill, with a button to copy it when paying at the bank.
-- **Attachments**: boleto, invoice, receipt, XML, photo, up to 5 MB each and 20 per bill, kept in the app's own database (nothing to set up in Cloudflare). Large photos are shrunk before sending. PDFs and images open in the browser; other files are downloaded. Whoever attached the file, whoever has both `finance.editAll` and `finance.approve`, and admins may remove it.
+- **Attachments**: boleto, invoice, receipt, XML, photo, up to 5 MB each and 20 per bill, kept in the app's own database (nothing to set up in Cloudflare). Large photos are shrunk before sending. PDFs and images open in the browser; other files are downloaded. Anyone with `writeAll`, and administrators, may remove them.
 - **Spreadsheet import**: in Bills to pay or to receive, "Import spreadsheet" reads a CSV file (in Excel: File › Save as › CSV). The app guesses which column is which from the titles (in English or Portuguese), shows a preview and points out rows with problems. It imports everything or nothing. New suppliers and customers are created; categories must exist (names are compared ignoring accents and case), or you pick a default category. A template spreadsheet can be downloaded.
 - **Bank reconciliation**: imports the OFX statement of a bank account. Lines already imported are skipped. For each line the app suggests the bills with the same amount and a close date; you can reconcile it with a bill (which is paid with the statement's date and amount), create an expense or income from the line, mark it as a transfer, or ignore it.
 - **Cash flow**: by day or by month. Actual = what was paid and received; forecast = what is open, on its due date (overdue bills count today).

@@ -5,7 +5,7 @@ This project is built with Redoma. Its rules for agents are in `redoma/AGENTS.md
 ## The project
 
 - Everything is in English: code, comments, interface, messages, e-mails and documentation. Brazilian formats stay (money in reais, dates as dd/mm/yyyy, Brasília time), and so do Brazilian terms that have no English equivalent (CNPJ, CPF, boleto, Pix, DRE in parentheses).
-- The documentation is the root `README.md`. `docs/chancela-schema.json` is the definition of the props this app reads from Chancela; keep it in step with `sandbox/chancela.ts`.
+- The documentation is the root `README.md`. The props this app keeps in Chancela (`readAll`, `writeAll`) are defined by `SCHEMA` in `sandbox/chancela.ts`, which the app sends to Chancela itself; there is no separate schema file.
 - Users, sign-in and permissions come from [Chancela](https://github.com/Moljud-Open-Source/Chancela). `sandbox/chancela.ts` is the only file that talks to it.
 
 ## The brand lives in `sandbox/public/label/`
