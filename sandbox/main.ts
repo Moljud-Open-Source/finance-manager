@@ -1,0 +1,57 @@
+import type { Deps } from "../deps/index.ts";
+import { attachmentRoutes } from "./attachments.ts";
+import { authRoutes } from "./auth.ts";
+import { closingRoutes } from "./closing.ts";
+import { demoRoutes } from "./demo.ts";
+import { emailRoutes } from "./email.ts";
+import { openDb } from "./db.ts";
+import type { Ctx } from "./http.ts";
+import { fail } from "./http.ts";
+import { importRoutes } from "./import.ts";
+import { pageRoutes } from "./pages.ts";
+import { planningRoutes } from "./planning.ts";
+import { reconcileRoutes } from "./reconcile.ts";
+import { registryRoutes } from "./registry.ts";
+import { reportRoutes } from "./reports.ts";
+import { titleRoutes } from "./titles.ts";
+
+/**
+ * Moljud Financeiro: the finance of a company, or of a group of companies (one per CNPJ).
+ *
+ * It keeps no users of its own. People sign in at Chancela, the organization's user
+ * directory, and props there decide what they may do here: `role` and the flags
+ * `finance.readAll`, `finance.editAll` and `finance.approve`. How to set it up is in LEIAME.md.
+ *
+ *   chancela.ts     the only file that talks to Chancela
+ *   auth.ts         who is making a request (cookie or API token) and what they may do
+ *   db.ts           the schema and the starting chart of categories
+ *   registry.ts     companies, bank accounts, categories, cost centers, contacts
+ *   titles.ts       bills to pay and to receive: approval, payment (partial, with interest
+ *                   or discount), cancellation, history
+ *   attachments.ts  files attached to a bill (boleto, invoice, receipt)
+ *   import.ts       bills imported from a spreadsheet
+ *   closing.ts      month closing: nothing up to the closing date may change
+ *   reconcile.ts    bank statements (OFX) and reconciliation
+ *   reports.ts      dashboard, cash flow, income statement (DRE), cost centers, transfers
+ *   planning.ts     overdue report ("inadimplência") and budget ("orçamento")
+ *   email.ts        the daily e-mail with due dates, sent through Resend
+ *   demo.ts         example data, loaded and removed with one button
+ *   pages.ts        HTML with security headers; `/` is also the sign-in
+ */
+export default function main({ server, databases, secrets, http, cron }: Deps) {
+  const ctx: Ctx = { db: openDb(databases), secrets, http };
+  authRoutes(server, ctx);
+  closingRoutes(server, ctx);
+  registryRoutes(server, ctx);
+  // Fixed paths before "/api/titles/:id", since the first match wins.
+  importRoutes(server, ctx);
+  attachmentRoutes(server, ctx);
+  titleRoutes(server, ctx);
+  reconcileRoutes(server, ctx);
+  reportRoutes(server, ctx);
+  planningRoutes(server, ctx);
+  emailRoutes(server, ctx, cron);
+  demoRoutes(server, ctx);
+  pageRoutes(server, ctx);
+  server.route("*", "/api/*", () => fail(404, "NOT_FOUND", "Rota não encontrada."));
+}
