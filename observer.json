@@ -1,0 +1,5 @@
+{
+      "trigger":["https://github.com/Moljud-Open-Source/finance-manager"],
+      "command":"npm update"
+  
+}
