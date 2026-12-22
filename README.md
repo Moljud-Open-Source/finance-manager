@@ -146,11 +146,34 @@ npm run dev
 
 `npm run dev` needs the settings on your machine too: run `npm run secret set NAME` for each one; the value is typed at a hidden prompt and stored in `.dev.vars`, which Git ignores. Your Chancela app must list `http://localhost:3000` among its sites. Publishing from a terminal, running as a Linux service and updating the engine are in [redoma/README.md](redoma/README.md).
 
+## Updating
+
+New versions of Finance Manager are published in [its repository](https://github.com/Moljud-Open-Source/finance-manager). On a computer, in your repository's folder, with everything committed:
+
+```bash
+node sync/finance-manager.ts
+```
+
+It downloads the newest Finance Manager, lists every file that will change, asks you to confirm, applies it and checks that the app still passes. Then commit and push; if you publish through Git, the push publishes the new version. To have the update commit for you when the checks pass:
+
+```bash
+node sync/finance-manager.ts --commit
+```
+
+`sync/finance-manager.ts` is a short file in your copy, and it is the complete list of what the update writes. Open it to see what an update touches, and edit it to change that:
+
+- **Kept:** your brand in `sandbox/public/label/` (when a new version adds a file there, it is only added if you do not have it), everything in `sync/`, the project's name and settings in `package.json`, `wrangler.jsonc`, and your settings in Cloudflare.
+- **Replaced:** what the script lists under `replace`: the app, the engine (`redoma/`, `deps/`), the docs and the root files such as this README. A change you made there is overwritten. To protect a file or folder, add it to `never` in the script.
+- **Where from:** Finance Manager's main branch. To follow another repository, branch, tag or commit, edit the address in `sync/sources.ts`.
+- **Undo, before committing:** `git checkout HEAD -- . && git clean -fdq && npm install`.
+
+Each Finance Manager version brings the version of [Redoma](https://github.com/Moljud-Open-Source/Redoma), the engine it runs on, that it was tested with. To move only the engine to the newest Redoma there is a separate script, `node sync/redoma.ts`; it is mainly for whoever maintains Finance Manager.
+
 ## Where things are
 
 `sandbox/` is the app. `main.ts` registers the routes. `chancela.ts` is the only file that talks to Chancela. `auth.ts` finds out who makes each request and what they may do. `db.ts` is the database schema and the starting chart of categories. `label.ts` reads the brand from `public/label/`. `registry.ts` holds the registers, `titles.ts` the bills to pay and to receive (partial payment, interest and discount), `attachments.ts` the attachments, `import.ts` the spreadsheet import, `closing.ts` the month closing, `reconcile.ts` the reconciliation, `reports.ts` the dashboard, cash flow, income statement, cost centers and transfers, `planning.ts` the overdue report and the budget, `email.ts` the daily e-mail, `demo.ts` the example data. `pages.ts` serves the pages, and `/` is also the sign-in. `public/assets/` has the screens: `app.js` is the menu and each `v-*.js` is a screen; `boleto.js` reads the barcode line.
 
-`deps/` and `redoma/` are the [Redoma](https://github.com/Moljud-Open-Source/Redoma) engine; `npm run update` replaces them with its newest version.
+`sync/` holds the update scripts. `deps/` and `redoma/` are the [Redoma](https://github.com/Moljud-Open-Source/Redoma) engine; `node sync/redoma.ts` replaces them with its newest version.
 
 ## License
 

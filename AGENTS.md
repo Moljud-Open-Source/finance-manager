@@ -15,6 +15,15 @@ This project is built with Redoma. Its rules for agents are in `redoma/AGENTS.md
 - In this repository the folder holds Moljud's brand, which is not under the MIT license (`LICENSE-BRAND.md`): never copy it into code, docs or anything outside that folder.
 - Tests must pass with any brand: read the name from `LABEL` instead of writing it.
 
+## Updates
+
+Organizations copy Finance Manager, put their brand in the label folder and publish it. The scripts in `sync/` bring new versions to those copies; each one lists everything its update writes, and `sync/sources.ts` says where it downloads from.
+
+- `node sync/finance-manager.ts` updates Finance Manager. It never overwrites the label folder or `sync/`, and it overwrites everything else that comes from Finance Manager, this file included, unless the path is in the script's `never` list.
+- `node sync/redoma.ts` updates only the Redoma engine (`redoma/` and `deps/`).
+- `sync/` belongs to each copy: an update never overwrites it.
+- Never run either script. They are the user's call.
+
 ## Never commit secrets or personal data
 
 No passwords, keys, tokens, CPFs or real CNPJs, in code, tests or example data. Example data (`sandbox/demo.ts`) and tests use made-up companies, people and numbers.
