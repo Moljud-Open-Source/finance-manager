@@ -1,6 +1,6 @@
 // Budget: how much each category should earn or spend, next to what it did, by
 // accrual date (as in the income statement). A month or the whole year. Approvers and
-// administrators set it, per company, one category at a time.
+// whoever has writeAll sets it, per company, one category at a time.
 
 import { fill, h, icon, toast } from "/assets/ui.js";
 import {
@@ -17,7 +17,7 @@ export async function render(root) {
   const months = [{ id: "0", name: "Whole year" }, ...MONTHS.map((name, index) => ({ id: String(index + 1), name }))];
   // Editing needs one company: the one picked at the top, or the only one there is.
   const company = state.company || (activeCompanies().length === 1 ? activeCompanies()[0].id : "");
-  const editable = can("approve") && company;
+  const editable = can("edit") && company;
 
   fill(root, toolbar(
     h("select", { class: "sel", ariaLabel: "Year", onchange: (event) => { f.year = Number(event.target.value); load(); } }, options(years, String(f.year))),
@@ -78,7 +78,7 @@ export async function render(root) {
             }),
           ]))))),
       h("p", { class: "note" }, "Actual by accrual date, as in the income statement: bills paid or not, except canceled ones.",
-        !can("approve") ? "" : company ? (editable ? " Click a row to change its budget." : "") : " To edit, choose a company at the top of the screen."));
+        !can("edit") ? "" : company ? (editable ? " Click a row to change its budget." : "") : " To edit, choose a company at the top of the screen."));
   }
 
   function edit(item) {

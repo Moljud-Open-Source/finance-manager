@@ -8,14 +8,14 @@ import type { Ctx, Fields } from "./http.ts";
 import { empty, fail, iso, json, readBody } from "./http.ts";
 import { randomId } from "./ids.ts";
 
-// Bills to pay (payable) and to receive (receivable). A bill is created open, may need
-// an approval (bills to pay registered by someone who cannot approve), is paid from
+// Bills to pay (payable) and to receive (receivable). A bill is created open (a bill to
+// pay is born approved, since whoever may register it may also approve it), is paid from
 // a bank account, and can be canceled while open.
 //
 // Status, worked out on every read:
 //   canceled    canceled
 //   paid        paid_date is set
-//   awaiting    a bill to pay nobody approved yet
+//   awaiting    a bill to pay nobody approved yet (only from old data)
 //   overdue     open and its due date has passed
 //   open        open and not yet due
 
@@ -341,10 +341,6 @@ export function titleRoutes(server: Server, ctx: Ctx): void {
     const closed = closedProblem(await closings(ctx), title.companyId, title.issueDate, payNow ? paidDate : null);
     if (closed) return fail(409, PERIOD_CLOSED, closed);
 
-    const approver = user.can.approve;
-    if (payNow && title.kind === "payable" && !approver) {
-      return fail(403, "NEEDS_APPROVAL", "A bill to pay must be approved before it is paid. Save it without marking it as paid and ask for approval.");
-    }
     let account: Awaited<ReturnType<typeof accountOf>> | null = null;
     if (payNow) {
       account = await accountOf(ctx, accountId);
@@ -362,7 +358,7 @@ export function titleRoutes(server: Server, ctx: Ctx): void {
       ids.push(id);
       const amount = repeat === "split" ? base + (index === 0 ? title.amountCents - base * count : 0) : title.amountCents;
       const issue = repeat === "monthly" ? addMonths(title.issueDate, index) : title.issueDate;
-      const approved = title.kind === "payable" && approver;
+      const approved = title.kind === "payable";
       statements.push([
         `INSERT INTO titles (id, kind, company_id, contact_id, category_id, description, document, notes, barcode, amount_cents, issue_date, due_date,
            installment, installments, group_id, approved_by, approved_at, created_by, created_at, updated_by, updated_at)
@@ -386,9 +382,6 @@ export function titleRoutes(server: Server, ctx: Ctx): void {
     if (!body) return fail(400, "INVALID_BODY", "Send the bill as JSON.");
     const [current] = await titlesById(ctx, [id]);
     if (!current) return fail(404, "NOT_FOUND", "Bill not found. It may have been deleted.");
-    // A paid bill is changed only by who may also undo the payment.
-    const approver = user.can.approve;
-    if (current.paid_date && !approver) return fail(403, "FORBIDDEN", "A paid bill can only be changed by someone who may also approve and undo payments (the prop writeAll).");
     if (current.canceled === 1) return fail(409, "CANCELED", "This bill is canceled. Reactivate it before changing it.");
     const input = new Reader({ ...body, kind: current.kind });
     const title = readTitle(input);
@@ -406,15 +399,13 @@ export function titleRoutes(server: Server, ctx: Ctx): void {
     const closed = touchesReports ? closedProblem(map, title.companyId, title.issueDate) ?? closedProblem(map, current.company_id, current.issue_date, current.paid_date) : null;
     if (closed) return fail(409, PERIOD_CLOSED, closed);
 
-    // A bill to pay changed by someone who cannot approve goes back to the approval queue.
-    const keepApproval = approver || current.kind !== "payable" || current.paid_date;
     await db.batch([
       [`UPDATE titles SET company_id = ?, contact_id = ?, category_id = ?, description = ?, document = ?, notes = ?, barcode = ?, amount_cents = ?,
-          issue_date = ?, due_date = ?, approved_by = ?, approved_at = ?, updated_by = ?, updated_at = ? WHERE id = ?`,
+          issue_date = ?, due_date = ?, updated_by = ?, updated_at = ? WHERE id = ?`,
         title.companyId, title.contactId, title.categoryId, title.description, title.document, title.notes, title.barcode, title.amountCents, title.issueDate, title.dueDate,
-        keepApproval ? current.approved_by : null, keepApproval ? current.approved_at : null, user.email, Date.now(), id],
+        user.email, Date.now(), id],
       ...allocationStatements(id, title.allocations),
-      audit(user, "edited", "titles", id, `${describe(title)}${keepApproval || !current.approved_by ? "" : " (back to approval)"}`),
+      audit(user, "edited", "titles", id, describe(title)),
     ]);
     const [row] = await titlesById(ctx, [id]);
     return json({ title: shownTitle(row) });
@@ -433,7 +424,7 @@ export function titleRoutes(server: Server, ctx: Ctx): void {
       ]));
     }
     return json({ approved: rows.length });
-  }, "approve"));
+  }, "edit"));
 
   // Pays (or receives) one bill or many at once, from one account on one date. One bill
   // alone may be paid in part (principalCents: the part of the bill paid now) and with
@@ -506,7 +497,7 @@ export function titleRoutes(server: Server, ctx: Ctx): void {
       ]),
     ]));
     return json({ undone: rows.length });
-  }, "approve"));
+  }, "edit"));
 
   server.route("POST", "/api/titles/cancel", signedIn(ctx, async (request, user) => {
     const input = new Reader((await readBody(request)) ?? {});
@@ -524,7 +515,7 @@ export function titleRoutes(server: Server, ctx: Ctx): void {
       ]));
     }
     return json({ changed: rows.length });
-  }, "approve"));
+  }, "edit"));
 
   server.route("DELETE", "/api/titles/:id", signedIn(ctx, async (_request, user, { id }) => {
     const [row] = await titlesById(ctx, [id]);
@@ -541,7 +532,7 @@ export function titleRoutes(server: Server, ctx: Ctx): void {
       audit(user, "deleted", "titles", id, describe(row)),
     ]);
     return empty();
-  }, "admin"));
+  }, "edit"));
 
   server.route("GET", "/api/audit", signedIn(ctx, async (request) => {
     const params = new URL(request.url).searchParams;

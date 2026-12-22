@@ -141,7 +141,7 @@ export function demoRoutes(server: Server, ctx: Ctx): void {
     if (await hasDemo(ctx)) return fail(409, "DEMO_EXISTS", "The example data is already loaded.");
     await ctx.db.batch(build(user));
     return json({ ok: true }, 201);
-  }, "admin"));
+  }, "edit"));
 
   server.route("DELETE", "/api/demo", signedIn(ctx, async (_request, user) => {
     const like = (prefix: string) => `${prefix}${DEMO}%`;
@@ -167,5 +167,5 @@ export function demoRoutes(server: Server, ctx: Ctx): void {
       audit(user, "removed", "demo", "demo", "example data"),
     ]);
     return json({ ok: true });
-  }, "admin"));
+  }, "edit"));
 }

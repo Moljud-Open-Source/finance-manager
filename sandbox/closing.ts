@@ -5,10 +5,10 @@ import type { Ctx } from "./http.ts";
 import { fail, json, readBody } from "./http.ts";
 
 // Month closing. Once the accountant has closed a month, an
-// administrator sets the company's closing date, and nothing dated up to that day
+// person with writeAll sets the company's closing date, and nothing dated up to that day
 // may change: no new bill with a competence date in the closed period, no
 // payment, reversal, cancellation or deletion there, no transfer. The reports of
-// a closed month stay as they were sent. An administrator can move the date back
+// a closed month stay as they were sent. The same people can move the date back
 // to reopen it; both are written in the history.
 
 export type Closings = Map<string, { name: string; closedUntil: string | null }>;
@@ -27,7 +27,7 @@ export function closedProblem(map: Closings, companyId: string, ...dates: (strin
   const company = map.get(companyId);
   const until = company?.closedUntil;
   if (!until || !dates.some((date) => date && date <= until)) return null;
-  return `${company.name} is closed until ${br(until)}. Use a later date, or ask an administrator to reopen the period.`;
+  return `${company.name} is closed until ${br(until)}. Use a later date, or reopen the period.`;
 }
 
 export function closingRoutes(server: Server, ctx: Ctx): void {
@@ -46,5 +46,5 @@ export function closingRoutes(server: Server, ctx: Ctx): void {
       ]);
     }
     return json({ closedUntil: until });
-  }, "admin"));
+  }, "edit"));
 }

@@ -5,16 +5,27 @@
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "finance-manager",
   "compatibility_date": "2026-11-01",
+  "compatibility_flags": [
+    "assets_navigation_has_no_effect"
+  ],
   "durable_objects": {
     "bindings": [
       {
         "name": "DB",
         "class_name": "Database"
+      },
+      {
+        "name": "ALARMS",
+        "class_name": "Alarm"
       }
     ]
   },
   "exports": {
     "Database": {
+      "type": "durable-object",
+      "storage": "sqlite"
+    },
+    "Alarm": {
       "type": "durable-object",
       "storage": "sqlite"
     }

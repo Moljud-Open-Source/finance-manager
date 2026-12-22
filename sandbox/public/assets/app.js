@@ -109,7 +109,7 @@ applyTheme();
 
 if (await loadBoot()) {
   const { me } = state.boot;
-  fill($("me"), h("b", { title: me.email }, me.username), h("span", { class: me.can.edit || me.can.approve || me.can.admin ? "tag admin" : "tag" }, accessLabel(me)));
+  fill($("me"), h("b", { title: me.email }, me.username), h("span", { class: me.can.edit ? "tag admin" : "tag" }, accessLabel(me)));
   companyPicker();
   show();
 }

@@ -382,5 +382,5 @@ export function reportRoutes(server: Server, ctx: Ctx): void {
       audit(user, "deleted", "transfers", id, `transfer of ${brl(row.amount_cents as number)}`),
     ]);
     return empty();
-  }, "approve"));
+  }, "edit"));
 }

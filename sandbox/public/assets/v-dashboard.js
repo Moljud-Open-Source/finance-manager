@@ -16,7 +16,7 @@ export async function render(root) {
     stat("To pay today", brl(payable.todayCents), "", `Next 7 days: ${brl(payable.weekCents)}`, go("#/payables")),
     stat("Overdue to receive", brl(receivable.overdueCents), receivable.overdueCents ? "neg" : "", `${receivable.overdueCount} bill${receivable.overdueCount === 1 ? "" : "s"}`, go("#/receivables?status=overdue")),
     stat("To receive today", brl(receivable.todayCents), "", `Next 7 days: ${brl(receivable.weekCents)}`, go("#/receivables")),
-    stat("Awaiting approval", brl(payable.awaitingCents), payable.awaitingCount ? "warn" : "", `${payable.awaitingCount} bill${payable.awaitingCount === 1 ? "" : "s"}${can("approve") && payable.awaitingCount ? " · click to approve" : ""}`, go("#/payables?status=awaiting")),
+    stat("Awaiting approval", brl(payable.awaitingCents), payable.awaitingCount ? "warn" : "", `${payable.awaitingCount} bill${payable.awaitingCount === 1 ? "" : "s"}${can("edit") && payable.awaitingCount ? " · click to approve" : ""}`, go("#/payables?status=awaiting")),
   );
 
   const month = card(
@@ -56,7 +56,7 @@ export async function render(root) {
         h("td", { class: `num ${title.kind === "receivable" ? "pos" : "neg"}` }, `${title.kind === "receivable" ? "+" : "−"} ${brl(title.amountCents)}`))))),
   );
 
-  const demo = can("admin") ? h("div", { class: "demo-bar" },
+  const demo = can("edit") ? h("div", { class: "demo-bar" },
     h("span", null, data.demo
       ? "The example data is loaded: companies, accounts and bills marked “(example)” or “Example”."
       : "Want to see the system working with numbers? Load example data for two made-up companies. Remove it whenever you like."),

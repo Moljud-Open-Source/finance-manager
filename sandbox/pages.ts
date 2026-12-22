@@ -77,7 +77,7 @@ function setupGuide(ctx: Ctx, origin: string, refusal: Refusal | null): Response
   <li><code>CHANCELA_API_KEY</code>: the credential <code>chk_…</code> from step 1;</li>
   <li><code>PUBLIC_ORIGIN</code> (optional): the address people open in the browser, such as <code>https://finance.example.com</code>, only the site, nothing after it. Needed only when that address just forwards to the Worker and the address shown in step 1 comes out different (for example, <code>…workers.dev</code>).</li>
   </ul></li>
-<li><b>Back in Chancela, under Users</b>, open each person. Administrators and the root of Chancela may do everything here, the registers included. For everyone else, this app's props appear once this page has loaded with the secrets set (the app sends its schema to Chancela by itself): <code>readAll</code> gets in and sees everything; <code>writeAll</code> registers bills, pays them, approves, cancels, undoes payments, reconciles, attaches, imports and sets the budget. Without one of them, the person cannot get in.</li>
+<li><b>Back in Chancela, under Users</b>, open each person. Administrators and the root of Chancela may do everything here. For everyone else, this app's props appear once this page has loaded with the secrets set (the app sends its schema to Chancela by itself): <code>readAll</code> gets in and sees everything; <code>writeAll</code> registers bills, pays them, approves, cancels, undoes payments, reconciles, attaches, imports and sets the budget. Without one of them, the person cannot get in.</li>
 </ol>
 <p class="note">After saving, reload this page.</p>
 <p><a class="btn primary" href="/">Try again</a></p>`, 503, true);
@@ -176,7 +176,7 @@ export function pageRoutes(server: Server, ctx: Ctx): void {
     if (!session.who.can.read) {
       return notice("No access", `<p class="note">You signed in as <b>${escape(session.who.email)}</b>, but this user has no access to ${escape(LABEL.name)}.</p>
 <p class="note"><b>Reason:</b> your user is not an administrator or the root of Chancela, and neither <code>${PROPS.read}</code> nor <code>${PROPS.write}</code> is ticked for you in this app.</p>
-<p class="note">Ask a Chancela administrator to open your user and, under this app, tick <code>${PROPS.read}</code> (see everything) or <code>${PROPS.write}</code> (register, pay and approve).</p>
+<p class="note">Ask a Chancela administrator to open your user and, under this app, tick <code>${PROPS.read}</code> (see everything) or <code>${PROPS.write}</code> (see and change everything).</p>
 <p><a class="btn primary" href="/">Try again</a> <a class="btn" href="${escape(chancelaUrl(ctx) ?? "/")}/me">Open Chancela</a></p>`, 403);
     }
     return page(APP);

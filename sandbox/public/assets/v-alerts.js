@@ -1,12 +1,11 @@
 // Due-date alerts by e-mail: once a day, at the chosen hour, an e-mail with what is
 // late, due today, waiting for approval and due in the next days. Sent through
-// Resend. Only administrators see and change it.
+// Resend. Everyone sees it; whoever has writeAll changes it.
 
 import { fill, h, icon, toast } from "/assets/ui.js";
 import { call, can, card, empty, field, formDialog, row, submit, toolbar } from "/assets/shared.js";
 
 export async function render(root) {
-  if (!can("admin")) return fill(root, empty("Only administrators set up the e-mail alerts."));
   const settings = await call("GET", "/api/email-settings");
   if (!settings) return fill(root, empty("The alerts could not be loaded."));
   const preview = await call("GET", "/api/email-settings/preview");
@@ -18,8 +17,8 @@ export async function render(root) {
     : "Off: no e-mail is sent.";
 
   fill(root,
-    toolbar(h("span", { class: "grow" }), testing,
-      h("button", { class: "btn primary", type: "button", onclick: () => edit(settings, root) }, icon("edit"), "Set up")),
+    toolbar(h("span", { class: "grow" }), can("edit") ? testing : null,
+      !can("edit") ? null : h("button", { class: "btn primary", type: "button", onclick: () => edit(settings, root) }, icon("edit"), "Set up")),
     settings.keyConfigured ? null : h("section", { class: "card warn-card" },
       h("h3", null, "The Resend key is missing"),
       h("p", { class: "note" }, "To send e-mails, create an API key at resend.com (API Keys) and save it in the secret RESEND_API_KEY: "

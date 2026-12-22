@@ -100,5 +100,5 @@ export function planningRoutes(server: Server, ctx: Ctx): void {
       audit(user, "budgeted", "budgets", categoryId, `${category.name} in ${year} (${company.name}): ${brl(total)} for the year`),
     ]);
     return json({ ok: true });
-  }, "approve"));
+  }, "edit"));
 }

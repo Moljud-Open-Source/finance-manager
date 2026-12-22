@@ -8,7 +8,7 @@ let tab = "companies";
 
 const TABS = {
   companies: {
-    label: "Companies", one: "company", path: "companies", need: "admin",
+    label: "Companies", one: "company", path: "companies", need: "edit",
     note: "Each CNPJ of the group. Bills, bank accounts and reports can be filtered by company at the top of the screen. "
       + "Month closing: once the accountant has closed a month, enter the date here and nothing up to it can be changed.",
     columns: [["Name", (i) => i.name], ["CNPJ", (i) => fmtDoc(i.cnpj) || "—"], ["Closed until", (i) => (i.closedUntil ? fmtDate(i.closedUntil) : "—")]],
@@ -28,7 +28,7 @@ const TABS = {
     },
   },
   accounts: {
-    label: "Bank accounts", one: "bank account", path: "accounts", need: "admin",
+    label: "Bank accounts", one: "bank account", path: "accounts", need: "edit",
     note: "The opening balance is the statement balance on the chosen day. Movements before that date do not count in the balance.",
     columns: [["Name", (i) => i.name], ["Company", (i) => nameOf("companies", i.companyId)], ["Bank / branch / account", (i) => i.bank || "—"],
       ["Opening balance", (i) => `${brl(i.openingCents)} on ${fmtDate(i.openingDate)}`]],
@@ -43,7 +43,7 @@ const TABS = {
     },
   },
   categories: {
-    label: "Categories", one: "category", path: "categories", need: "admin",
+    label: "Categories", one: "category", path: "categories", need: "edit",
     note: "The chart of accounts. Each category goes to one line of the income statement.",
     columns: [["Name", (i) => i.name], ["Type", (i) => (i.kind === "payable" ? "Expense" : "Income")], ["Income statement line", (i) => state.boot.statementGroups.find((g) => g.key === i.statementGroup)?.label ?? ""]],
     sort: (a, b) => a.kind.localeCompare(b.kind) || state.boot.statementGroups.findIndex((g) => g.key === a.statementGroup) - state.boot.statementGroups.findIndex((g) => g.key === b.statementGroup),
@@ -58,7 +58,7 @@ const TABS = {
     },
   },
   costCenters: {
-    label: "Cost centers", one: "cost center", path: "cost-centers", need: "admin",
+    label: "Cost centers", one: "cost center", path: "cost-centers", need: "edit",
     note: "Departments, projects, branches or sites. A bill can be split among several.",
     columns: [["Name", (i) => i.name]],
     form: (i) => {

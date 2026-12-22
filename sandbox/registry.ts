@@ -31,7 +31,7 @@ type Register = {
 };
 
 const COMPANY: Register = {
-  table: "companies", path: "companies", prefix: "co_", label: "company", needs: "admin",
+  table: "companies", path: "companies", prefix: "co_", label: "company", needs: "edit",
   // closedUntil is shown here but changed only through /api/companies/:id/closing (closing.ts).
   columns: { name: "name", cnpj: "cnpj", active: "active", closedUntil: "closed_until" },
   read(input) {
@@ -42,7 +42,7 @@ const COMPANY: Register = {
 };
 
 const ACCOUNT: Register = {
-  table: "accounts", path: "accounts", prefix: "ac_", label: "bank account", needs: "admin",
+  table: "accounts", path: "accounts", prefix: "ac_", label: "bank account", needs: "edit",
   columns: { companyId: "company_id", name: "name", bank: "bank", openingCents: "opening_cents", openingDate: "opening_date", active: "active" },
   read(input) {
     return {
@@ -61,7 +61,7 @@ const ACCOUNT: Register = {
 };
 
 const CATEGORY: Register = {
-  table: "categories", path: "categories", prefix: "cat_", label: "category", needs: "admin",
+  table: "categories", path: "categories", prefix: "cat_", label: "category", needs: "edit",
   columns: { kind: "kind", name: "name", statementGroup: "statement_group", active: "active" },
   read(input) {
     const kind = input.oneOf("kind", ["payable", "receivable"] as const, "Choose expense or income.");
@@ -72,7 +72,7 @@ const CATEGORY: Register = {
 };
 
 const COST_CENTER: Register = {
-  table: "cost_centers", path: "cost-centers", prefix: "cc_", label: "cost center", needs: "admin",
+  table: "cost_centers", path: "cost-centers", prefix: "cc_", label: "cost center", needs: "edit",
   columns: { name: "name", active: "active" },
   read(input) {
     return { name: input.text("name", "Name", 80, true), active: input.bool("active", true) };

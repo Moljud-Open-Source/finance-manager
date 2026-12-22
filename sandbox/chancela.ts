@@ -11,15 +11,13 @@ import { PUBLIC_ORIGIN, publicOrigin } from "./http.ts";
 //   CHANCELA_API_KEY  the credential (chk_…) of this app, created in Chancela's panel
 
 /**
- * What a person may do here. Each is a separate yes or no:
+ * What a person may do here. There are only two levels, as the Moljud Auth Standard asks
+ * (https://github.com/Moljud-Open-Source/Moljud-Auth-Specs):
  * - read: get in and see everything;
- * - edit: register bills, pay them, reconcile, attach files, import spreadsheets;
- * - approve: approve bills to pay, cancel them, undo payments, set the budget;
- * - admin: the registers (companies, bank accounts, categories, cost centers),
- *   deleting bills, closing a period, the e-mail settings and the example data.
- * `writeAll` gives `edit` and `approve` together; an administrator of Chancela has all four.
+ * - edit: change everything (bills, payments, approvals, registers, closing, e-mail alerts, example data).
+ * `readAll` gives `read`; `writeAll`, and being an administrator or the root of Chancela, give both.
  */
-export type Permission = "read" | "edit" | "approve" | "admin";
+export type Permission = "read" | "edit";
 export type Can = Record<Permission, boolean>;
 
 /** The props of this app in Chancela. The app defines them itself (see `SCHEMA`); nothing else is read. */
@@ -36,13 +34,13 @@ export const SCHEMA = {
     [PROPS.read]: { type: "boolean", default: false, description: "Signs in and sees everything.", "x-chancela-selfVisible": true },
     [PROPS.write]: {
       type: "boolean", default: false, "x-chancela-selfVisible": true,
-      description: "Registers, pays, approves and cancels bills, reconciles, attaches files, imports spreadsheets and sets the budget. Includes readAll.",
+      description: "Sees and changes everything: bills, payments, approvals, registers, budget, closing, e-mail alerts and example data. Includes readAll.",
     },
   },
 } as const;
 
-const NOTHING: Can = { read: false, edit: false, approve: false, admin: false };
-const EVERYTHING: Can = { read: true, edit: true, approve: true, admin: true };
+const NOTHING: Can = { read: false, edit: false };
+const EVERYTHING: Can = { read: true, edit: true };
 
 /**
  * Whether Chancela's answer about a person says they administer Chancela: an administrator
@@ -57,15 +55,14 @@ export type Identity = { email: string; admin: boolean; can: Can };
 
 /**
  * What Chancela's answer gives: an administrator or the root of Chancela (`administers`) may do everything here;
- * anyone else only what this app's props give. A prop grants only when its value is
+ * so may whoever has `writeAll`; `readAll` only sees. A prop grants only when its value is
  * the boolean `true`.
  */
 export function accessOf(admin: unknown, props: unknown): { admin: boolean; can: Can } {
   if (admin === true) return { admin: true, can: EVERYTHING };
   const all = typeof props === "object" && props !== null && !Array.isArray(props) ? (props as Record<string, unknown>) : {};
   const flag = (name: string) => Object.hasOwn(all, name) && all[name] === true;
-  const write = flag(PROPS.write);
-  return { admin: false, can: write ? { read: true, edit: true, approve: true, admin: false } : flag(PROPS.read) ? { ...NOTHING, read: true } : NOTHING };
+  return { admin: false, can: flag(PROPS.write) ? EVERYTHING : flag(PROPS.read) ? { ...NOTHING, read: true } : NOTHING };
 }
 
 /**

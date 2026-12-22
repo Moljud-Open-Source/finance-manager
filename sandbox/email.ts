@@ -7,7 +7,7 @@ import type { Ctx } from "./http.ts";
 import { escape, fail, json, ownOrigin, readBody } from "./http.ts";
 import { LABEL } from "./label.ts";
 
-// Due-date alerts by e-mail. Once a day, at the hour an administrator chooses
+// Due-date alerts by e-mail. Once a day, at the chosen hour
 // (Brasília time), the app writes one e-mail with what needs attention: bills to
 // pay that are late or due today, bills waiting for approval, what is due in the
 // next days, and money to receive that is late. It is sent through Resend
@@ -20,7 +20,7 @@ const MAX_RECIPIENTS = 20;
 const PER_SECTION = 10;
 
 /** Who signs the history for what the app does by itself. */
-const SYSTEM: User = { id: "system", admin: true, can: { read: true, edit: true, approve: true, admin: true }, username: "system", email: "system (automatic alert)" };
+const SYSTEM: User = { id: "system", admin: true, can: { read: true, edit: true }, username: "system", email: "system (automatic alert)" };
 
 type Settings = {
   enabled: boolean;
@@ -136,7 +136,7 @@ export async function buildMail(ctx: Ctx, date: string, daysAhead: number, appUr
     ])),
     ...(appUrl ? [`Open the app: ${appUrl}/`] : []),
     "",
-    "Automatic alert. An administrator changes who receives it in E-mail alerts.",
+    "Automatic alert. Who receives it is set in E-mail alerts.",
   ].join("\n");
 
   const cell = "padding:6px 8px;border-bottom:1px solid #e6e8ef;font-size:14px;vertical-align:top;text-align:left";
@@ -154,7 +154,7 @@ ${section.items.map((item) => `<tr><td style="${cell};white-space:nowrap;width:1
 <td style="${cell};text-align:right;white-space:nowrap;width:1%">${escape(brl(item.cents))}</td></tr>`).join("\n")}
 </table>${section.count > section.items.length ? `<p style="margin:6px 0 0;font-size:13px;color:#6b7183">… and ${section.count - section.items.length} more${appUrl ? ` · <a href="${escape(`${appUrl}/#/${section.view}`)}">see all</a>` : ""}</p>` : ""}`).join("\n")}
 ${appUrl ? `<p style="margin:28px 0 0"><a href="${escape(`${appUrl}/`)}" style="display:inline-block;background:#1b1f2a;color:#ffffff;text-decoration:none;padding:10px 18px;border-radius:6px;font-size:14px">Open ${escape(LABEL.name)}</a></p>` : ""}
-<p style="margin:24px 0 0;font-size:12px;color:#6b7183">Automatic alert. An administrator changes who receives it in E-mail alerts.</p>
+<p style="margin:24px 0 0;font-size:12px;color:#6b7183">Automatic alert. Who receives it is set in E-mail alerts.</p>
 </div></body></html>`;
   return { subject, html, text, count };
 }
@@ -225,7 +225,7 @@ export function emailRoutes(server: Server, ctx: Ctx, cron: Cron): void {
     keyConfigured: keyOf(ctx) !== null,
   });
 
-  server.route("GET", "/api/email-settings", signedIn(ctx, async () => json(shown(await load(ctx))), "admin"));
+  server.route("GET", "/api/email-settings", signedIn(ctx, async () => json(shown(await load(ctx)))));
 
   server.route("PUT", "/api/email-settings", signedIn(ctx, async (request, user) => {
     const body = await readBody(request);
@@ -254,14 +254,14 @@ export function emailRoutes(server: Server, ctx: Ctx, cron: Cron): void {
         `E-mail alerts ${enabled ? "on" : "off"}: at ${hour}:00${weekdaysOnly ? " on weekdays" : " every day"}, ${daysAhead} days ahead, to ${recipients.length} recipient(s)`),
     ]);
     return json(shown(await load(ctx)));
-  }, "admin"));
+  }, "edit"));
 
   // What today's e-mail would say, as text, without sending it.
   server.route("GET", "/api/email-settings/preview", signedIn(ctx, async () => {
     const settings = await load(ctx);
     const mail = await buildMail(ctx, today(), settings.daysAhead, settings.appUrl);
     return json({ subject: mail.subject, text: mail.text, count: mail.count });
-  }, "admin"));
+  }));
 
   // Sends today's e-mail now, marked as a test, to the saved recipients.
   server.route("POST", "/api/email-settings/test", signedIn(ctx, async (_request, user) => {
@@ -271,5 +271,5 @@ export function emailRoutes(server: Server, ctx: Ctx, cron: Cron): void {
     const result = await deliver(ctx, settings, { ...mail, subject: `[Test] ${mail.subject}` });
     await db.batch([audit(user, result.ok ? "tested" : "failed", "email", "email_settings", `Test e-mail: ${result.message}`)]);
     return result.ok ? json({ sent: true, message: result.message }) : fail(502, "EMAIL_FAILED", result.message);
-  }, "admin"));
+  }, "edit"));
 }

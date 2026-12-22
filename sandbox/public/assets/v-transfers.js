@@ -13,11 +13,11 @@ export async function render(root) {
     h("div", { class: "head-row" }, h("p", { class: "note" }, "Money that moves from one account to another (investments, an account of another company in the group…). It is not part of the income statement."),
       can("edit") ? h("button", { class: "btn primary", type: "button", onclick: add }, icon("plus"), "New transfer") : null),
     h("div", { class: "card flush" }, visible.length === 0 ? empty("No transfers.") : h("div", { class: "scroll" }, h("table", null,
-      h("thead", null, h("tr", null, h("th", null, "Date"), h("th", null, "From"), h("th", null, "To"), h("th", { class: "hide-sm" }, "Description"), h("th", { class: "num" }, "Amount"), can("approve") ? h("th", { class: "act" }) : null)),
+      h("thead", null, h("tr", null, h("th", null, "Date"), h("th", null, "From"), h("th", null, "To"), h("th", { class: "hide-sm" }, "Description"), h("th", { class: "num" }, "Amount"), can("edit") ? h("th", { class: "act" }) : null)),
       h("tbody", null, visible.map((item) => h("tr", null,
         h("td", { class: "date" }, fmtDate(item.date)), h("td", null, item.fromName), h("td", null, item.toName), h("td", { class: "hide-sm" }, item.description),
         h("td", { class: "num" }, brl(item.amountCents)),
-        can("approve") ? h("td", { class: "act" }, h("button", { class: "icon-btn", type: "button", ariaLabel: "Delete", title: "Delete", onclick: () => remove(item) }, icon("x"))) : null)))))));
+        can("edit") ? h("td", { class: "act" }, h("button", { class: "icon-btn", type: "button", ariaLabel: "Delete", title: "Delete", onclick: () => remove(item) }, icon("x"))) : null)))))));
 
   function add() {
     if (accounts.length < 2) return toast("Register at least two bank accounts in Registers.");

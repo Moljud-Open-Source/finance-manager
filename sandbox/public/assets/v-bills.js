@@ -72,10 +72,10 @@ export async function render(root, view) {
     fill(bulk,
       h("b", null, `${items.length} selected · ${brl(cents)}`),
       h("span", { class: "grow" }),
-      payable && can("approve") && approvable.length ? h("button", { class: "btn sm", type: "button", onclick: () => approve(approvable) }, `Approve ${approvable.length}`) : null,
+      payable && can("edit") && approvable.length ? h("button", { class: "btn sm", type: "button", onclick: () => approve(approvable) }, `Approve ${approvable.length}`) : null,
       can("edit") && payableNow.length ? h("button", { class: "btn primary sm", type: "button", onclick: () => payDialog(payableNow) }, `${payable ? "Pay" : "Receive"} ${payableNow.length} at once`) : null,
-      can("approve") && paid.length ? h("button", { class: "btn sm", type: "button", onclick: () => unpay(paid) }, `Undo ${paid.length} payment${paid.length === 1 ? "" : "s"}`) : null,
-      can("approve") && open.length ? h("button", { class: "btn danger sm", type: "button", onclick: () => cancel(open, true) }, `Cancel ${open.length}`) : null,
+      can("edit") && paid.length ? h("button", { class: "btn sm", type: "button", onclick: () => unpay(paid) }, `Undo ${paid.length} payment${paid.length === 1 ? "" : "s"}`) : null,
+      can("edit") && open.length ? h("button", { class: "btn danger sm", type: "button", onclick: () => cancel(open, true) }, `Cancel ${open.length}`) : null,
       h("button", { class: "btn ghost sm", type: "button", onclick: () => { selected.clear(); drawList(); } }, "Clear"));
   }
 
@@ -264,7 +264,7 @@ export async function render(root, view) {
     if (!data) return;
     const t = data.title;
     const info = (label, value) => (value ? h("div", null, h("dt", null, label), h("dd", null, value)) : null);
-    const editable = t.status !== "canceled" && can("edit") && (t.status !== "paid" || can("approve"));
+    const editable = t.status !== "canceled" && can("edit");
     const files = h("div", { class: "files" });
     drawFiles(t.id, files);
     openDialog(t.description, [
@@ -288,13 +288,13 @@ export async function render(root, view) {
             icon("copy"), "Copy"))) : null,
         info("Notes", t.notes)),
       h("div", { class: "actions wrap" },
-        can("admin") ? h("button", { class: "btn danger sm", type: "button", onclick: () => remove(t) }, "Delete") : null,
+        can("edit") ? h("button", { class: "btn danger sm", type: "button", onclick: () => remove(t) }, "Delete") : null,
         h("span", { class: "grow" }),
-        can("approve") && t.status === "canceled" ? h("button", { class: "btn sm", type: "button", onclick: () => cancel([t], false) }, "Reactivate") : null,
-        can("approve") && t.status !== "paid" && t.status !== "canceled" ? h("button", { class: "btn sm", type: "button", onclick: () => cancel([t], true) }, "Cancel bill") : null,
-        can("approve") && t.status === "paid" ? h("button", { class: "btn sm", type: "button", onclick: () => unpay([t]) }, "Undo payment") : null,
+        can("edit") && t.status === "canceled" ? h("button", { class: "btn sm", type: "button", onclick: () => cancel([t], false) }, "Reactivate") : null,
+        can("edit") && t.status !== "paid" && t.status !== "canceled" ? h("button", { class: "btn sm", type: "button", onclick: () => cancel([t], true) }, "Cancel bill") : null,
+        can("edit") && t.status === "paid" ? h("button", { class: "btn sm", type: "button", onclick: () => unpay([t]) }, "Undo payment") : null,
         editable ? h("button", { class: "btn sm", type: "button", onclick: () => titleForm(t) }, icon("edit"), "Edit") : null,
-        can("approve") && t.status === "awaiting" ? h("button", { class: "btn sm", type: "button", onclick: () => approve([t]) }, "Approve") : null,
+        can("edit") && t.status === "awaiting" ? h("button", { class: "btn sm", type: "button", onclick: () => approve([t]) }, "Approve") : null,
         can("edit") && (t.status === "open" || t.status === "overdue") ? h("button", { class: "btn primary sm", type: "button", onclick: () => payDialog([t]) }, payable ? "Pay" : "Receive") : null),
       h("h3", null, "Files"),
       files,
@@ -322,7 +322,7 @@ export async function render(root, view) {
           icon("clip"),
           h("a", { href: `/api/attachments/${item.id}`, target: "_blank", rel: "noopener" }, item.name),
           h("small", { class: "muted" }, `${fileSize(item.size)} · ${item.createdBy.split("@")[0]}`),
-          can("edit") && (can("approve") || item.createdBy === state.boot.me.email) ? h("button", { class: "icon-btn", type: "button", ariaLabel: `Remove ${item.name}`, title: "Remove",
+          can("edit") ? h("button", { class: "icon-btn", type: "button", ariaLabel: `Remove ${item.name}`, title: "Remove",
             onclick: async () => {
               if (!confirm(`Remove the file "${item.name}"?`)) return;
               if (await call("DELETE", `/api/attachments/${item.id}`)) {
@@ -425,7 +425,7 @@ export async function render(root, view) {
       const payBox = h("div", { class: "row", hidden: true }, field(payable ? "Paid on" : "Received on", paidDate), field("Bank account", account));
       payNow.addEventListener("change", () => (payBox.hidden = !payNow.checked));
       fields.splice(4, 0, row(field("Times", count, "1 = a single bill"), field("How", repeat)));
-      if (!payable || can("approve")) fields.push(h("label", { class: "check" }, payNow, payable ? " Already paid" : " Already received"), payBox);
+      fields.push(h("label", { class: "check" }, payNow, payable ? " Already paid" : " Already received"), payBox);
     }
 
     formDialog(t ? "Edit bill" : payable ? "New bill to pay" : "New bill to receive", fields, async () => {

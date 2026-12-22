@@ -48,27 +48,26 @@ export function troubleResponse(error: unknown): Response {
   return fail(503, code, error.refusal ? `${REFUSALS[error.refusal]} Open the home page to see the steps.` : message);
 }
 
-/** The API token of an `Authorization: Bearer` header: null without one, "" when it is malformed. */
+/** The API token of the `Authorization` header: null without the header, "" when it is not a well-formed `Bearer cht_…`. */
 function bearer(request: Request): string | null {
-  const header = request.headers.get("Authorization") ?? "";
-  if (!/^Bearer /i.test(header)) return null;
+  const header = request.headers.get("Authorization");
+  if (header === null) return null;
+  if (!/^Bearer /i.test(header)) return "";
   const token = header.slice(7).trim();
   return API_TOKEN.test(token) ? token : "";
 }
 
 const NEEDS: Record<Permission, string> = {
   read: "Your user has no access to this app.",
-  edit: "Your user may not register or pay bills. Ask a Chancela administrator for this app's prop writeAll.",
-  approve: "Your user may not approve, cancel or undo payments. Ask a Chancela administrator for this app's prop writeAll.",
-  admin: "Only administrators may do this.",
+  edit: "Your user only sees: to change something, ask a Chancela administrator to tick this app's prop writeAll for you.",
 };
 
 type Guarded = (request: Request, user: User, params: Record<string, string>) => Response | Promise<Response>;
 
 /**
  * Wraps a route so it runs only for someone Chancela vouches for, and only for
- * someone who may do `needed`. A request with `Authorization: Bearer` is
- * judged by that token alone: a bad one never falls back to the cookie.
+ * someone who may do `needed`. A request with an `Authorization` header is
+ * judged by it alone: a bad one never falls back to the cookie.
  */
 export function signedIn(ctx: Ctx, handler: Guarded, needed: Permission = "read") {
   return async (request: Request, params: Record<string, string>): Promise<Response> => {

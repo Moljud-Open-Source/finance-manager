@@ -250,8 +250,7 @@ export function importDialog(kind, done) {
     row(field("Category for rows without one", fallback), accountBox),
     mapping,
     preview,
-    h("p", { class: "muted small" }, "Suppliers and customers that do not exist yet are added. Categories must exist in Registers (names are compared ignoring accents and capitals)."
-      + (payable && !can("approve") ? " Bills to pay that you import go to approval." : "")),
+    h("p", { class: "muted small" }, "Suppliers and customers that do not exist yet are added. Categories must exist in Registers (names are compared ignoring accents and capitals)."),
     error,
     h("div", { class: "actions" }, h("span", { class: "grow" }), h("button", { class: "btn", type: "button", onclick: closeDialog }, "Cancel"), send),
   ], true);

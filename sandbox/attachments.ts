@@ -101,12 +101,9 @@ export function attachmentRoutes(server: Server, ctx: Ctx): void {
     return new Response(new Blob(parts.map((part) => part.data)), { headers });
   }));
 
-  // Removing is part of attaching (writeAll): whoever attached a file may remove it;
-  // who may also approve (and administrators) may remove any.
   server.route("DELETE", "/api/attachments/:id", signedIn(ctx, async (_request, user, { id }) => {
     const [row] = await db.query<AttachmentRow>("SELECT * FROM attachments WHERE id = ?", id);
     if (!row) return fail(404, "NOT_FOUND", "File not found. It may have been removed already.");
-    if (row.created_by !== user.email && !user.can.approve) return fail(403, "FORBIDDEN", "Only whoever attached the file, people who may also approve, and administrators can remove it.");
     await db.batch([
       ["DELETE FROM attachment_parts WHERE attachment_id = ?", id],
       ["DELETE FROM attachments WHERE id = ?", id],

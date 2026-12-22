@@ -87,10 +87,6 @@ export function importRoutes(server: Server, ctx: Ctx): void {
     const map = await closings(ctx);
     const closed = rows.map((row) => closedProblem(map, companyId, row.issueDate, row.paidDate)).find(Boolean);
     if (closed) return fail(409, "PERIOD_CLOSED", closed);
-    const approver = user.can.approve;
-    if (kind === "payable" && !approver && rows.some((row) => row.paidDate)) {
-      return fail(403, "NEEDS_APPROVAL", "Bills to pay that are already paid can only be imported by someone who may also approve (the prop writeAll). Remove the payment column or ask someone who approves.");
-    }
 
     const now = Date.now();
     const statements: [string, ...SqlParam[]][] = [];
@@ -104,7 +100,7 @@ export function importRoutes(server: Server, ctx: Ctx): void {
         statements.push(["INSERT INTO contacts (id, name, is_customer, is_supplier, created_at) VALUES (?, ?, ?, ?, ?)", id, row.contact, kind === "receivable", kind === "payable", now]);
       }
     }
-    const approved = kind === "payable" && approver;
+    const approved = kind === "payable"; // whoever may register a bill may also approve it
     for (const row of rows) {
       const id = randomId("t_");
       const paid = row.paidDate && account;
@@ -114,7 +110,7 @@ export function importRoutes(server: Server, ctx: Ctx): void {
           VALUES (?, ?, ?, ?, ?, ?, ?, 'Imported from a spreadsheet', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
           id, kind, companyId, row.contact ? contactByName.get(normalize(row.contact)) ?? null : null,
           row.category ? categoryByName.get(normalize(row.category))! : fallbackCategory, row.description, row.document,
-          row.amountCents, row.issueDate, row.dueDate, approved || (kind === "payable" && paid) ? user.email : null, approved || (kind === "payable" && paid) ? now : null,
+          row.amountCents, row.issueDate, row.dueDate, approved ? user.email : null, approved ? now : null,
           paid ? row.paidDate : null, paid ? row.amountCents : null, paid ? account.id : null, paid ? user.email : null, user.email, now, user.email, now],
         audit(user, "imported", "titles", id, `"${row.description}" of ${brl(row.amountCents)}${paid ? `, paid on ${row.paidDate!.split("-").reverse().join("/")}` : ""}`),
       );
