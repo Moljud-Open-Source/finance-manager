@@ -169,6 +169,20 @@ node sync/finance-manager.ts --commit
 
 Each Finance Manager version brings the version of [Redoma](https://github.com/Moljud-Open-Source/Redoma), the engine it runs on, that it was tested with. To move only the engine to the newest Redoma there is a separate script, `node sync/redoma.ts`; it is mainly for whoever maintains Finance Manager.
 
+### Updating on GitHub, with a web request
+
+Your copy has a workflow, `.github/workflows/sync.yml`, that runs the same update on GitHub and commits it when the app passes, so no one has to be at a terminal. In a fork, open the **Actions** tab once and enable workflows. Then start it in **Actions** → **Sync** → **Run workflow**, or from anywhere with a request:
+
+```bash
+curl -X POST https://api.github.com/repos/OWNER/REPOSITORY/dispatches \
+  -H "Authorization: Bearer TOKEN" -H "Accept: application/vnd.github+json" \
+  -d '{"event_type":"sync"}'
+```
+
+`TOKEN` is a [fine-grained token](https://github.com/settings/personal-access-tokens/new) with **Contents: Read and write** on your repository only. To get a pull request to review instead of a commit, send `{"event_type":"sync","client_payload":{"pull_request":true}}`. An update whose checks fail pushes nothing. The request runs `sync/finance-manager.ts`; `"script":"redoma"` in `client_payload` runs `sync/redoma.ts` instead. The options are in [redoma/README.md](redoma/README.md#updating-on-github).
+
+A copy made before this workflow gets it by running `node sync/finance-manager.ts` once on a computer, after adding `".github/workflows/sync.yml"` to `addOnly` in that script (the update shows you the line).
+
 ## Where things are
 
 `sandbox/` is the app. `main.ts` registers the routes. `chancela.ts` is the only file that talks to Chancela. `auth.ts` finds out who makes each request and what they may do. `db.ts` is the database schema and the starting chart of categories. `label.ts` reads the brand from `public/label/`. `registry.ts` holds the registers, `titles.ts` the bills to pay and to receive (partial payment, interest and discount), `attachments.ts` the attachments, `import.ts` the spreadsheet import, `closing.ts` the month closing, `reconcile.ts` the reconciliation, `reports.ts` the dashboard, cash flow, income statement, cost centers and transfers, `planning.ts` the overdue report and the budget, `email.ts` the daily e-mail, `demo.ts` the example data. `pages.ts` serves the pages, and `/` is also the sign-in. `public/assets/` has the screens: `app.js` is the menu and each `v-*.js` is a screen; `boleto.js` reads the barcode line.
