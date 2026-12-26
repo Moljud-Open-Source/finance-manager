@@ -226,9 +226,12 @@ tr.total td,tr.total th{font-weight:700;border-top:1.5px solid var(--ink-3);back
 .hbar{display:block;height:8px;border-radius:0 4px 4px 0;background:var(--out);min-width:2px}
 
 /* Income statement */
-table.dre th.lbl{text-align:left;font:500 13px/1.3 var(--f-body);letter-spacing:0;text-transform:none;color:var(--ink);white-space:nowrap;position:sticky;left:0;background:var(--surface);min-width:220px}
-table.dre thead th{background:var(--surface)}
-table.dre tr.total th.lbl{font-weight:700;background:var(--raise)}
+table.dre th.lbl{text-align:left;font:500 13px/1.3 var(--f-body);letter-spacing:0;text-transform:none;color:var(--ink);white-space:nowrap;position:sticky;left:0;min-width:220px}
+/* The first column stays in place while the months scroll under it: it needs a background of its own,
+   stronger than the transparent one every table cell of a card gets above. */
+#view table.dre th.lbl{background:var(--surface)}
+#view table.dre tbody tr:hover th.lbl{background:var(--raise)}
+table.dre tr.total th.lbl{font-weight:700}
 table.dre tr.sub-row th.lbl{padding-left:30px;color:var(--ink-2);font-size:12px}
 table.dre tr.sub-row td{font-size:12px;color:var(--ink-2)}
 table.dre tr.margin th.lbl,table.dre tr.margin td{color:var(--ink-2);font-style:italic}
