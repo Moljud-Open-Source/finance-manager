@@ -3,7 +3,9 @@ import { attachmentRoutes } from "./attachments.ts";
 import { authRoutes } from "./auth.ts";
 import { closingRoutes } from "./closing.ts";
 import { demoRoutes } from "./demo.ts";
+import { agentRoutes } from "./agent.ts";
 import { emailRoutes } from "./email.ts";
+import { keyRoutes } from "./keys.ts";
 import { openDb } from "./db.ts";
 import type { Ctx } from "./http.ts";
 import { fail } from "./http.ts";
@@ -35,6 +37,8 @@ import { titleRoutes } from "./titles.ts";
  *   reports.ts      dashboard, cash flow, income statement, cost centers, transfers
  *   planning.ts     overdue receivables (aging) and budget
  *   email.ts        the daily e-mail with due dates, sent through Resend
+ *   keys.ts         keys of outside services typed in the app, kept encrypted
+ *   agent.ts        the CFO agent: a briefing on the company written by Claude
  *   demo.ts         example data, loaded and removed with one button
  *   pages.ts        HTML with security headers; `/` is also the sign-in
  *   label.ts        the brand, read from public/label/
@@ -52,6 +56,8 @@ export default function main({ server, databases, secrets, http, cron }: Deps) {
   reportRoutes(server, ctx);
   planningRoutes(server, ctx);
   emailRoutes(server, ctx, cron);
+  keyRoutes(server, ctx);
+  agentRoutes(server, ctx);
   demoRoutes(server, ctx);
   pageRoutes(server, ctx);
   server.route("*", "/api/*", () => fail(404, "NOT_FOUND", "Route not found."));

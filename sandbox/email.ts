@@ -5,6 +5,7 @@ import { signedIn } from "./auth.ts";
 import { addDays, audit, brl, Reader, today } from "./check.ts";
 import type { Ctx } from "./http.ts";
 import { escape, fail, json, ownOrigin, readBody } from "./http.ts";
+import { readKey } from "./keys.ts";
 import { LABEL } from "./label.ts";
 
 // Due-date alerts by e-mail. Once a day, at the chosen hour
@@ -49,13 +50,15 @@ async function load(ctx: Ctx): Promise<Settings> {
   };
 }
 
-/** Whether the key is set. Its value never leaves this file. */
-function keyOf(ctx: Ctx): string | null {
+/** The Resend key: the secret when it is set, else the key typed in the app. Null when there is none. */
+async function keyOf(ctx: Ctx): Promise<string | null> {
   try {
-    return ctx.secrets.get(RESEND_KEY).trim() || null;
+    const secret = ctx.secrets.get(RESEND_KEY).trim();
+    if (secret) return secret;
   } catch {
-    return null;
+    // Not set as a secret: it may have been typed in the app.
   }
+  return readKey(ctx, "resend");
 }
 
 const EMAIL = /^[^\s@<>"',;:()[\]\\]+@[^\s@<>"',;:()[\]\\]+\.[a-z]{2,}$/i;
@@ -161,7 +164,7 @@ ${appUrl ? `<p style="margin:28px 0 0"><a href="${escape(`${appUrl}/`)}" style="
 
 /** Sends through Resend. The answer is a sentence for people, never the key. */
 async function deliver(ctx: Ctx, settings: Settings, mail: Mail, idempotencyKey?: string): Promise<{ ok: boolean; message: string }> {
-  const key = keyOf(ctx);
+  const key = await keyOf(ctx);
   if (!key) return { ok: false, message: `The Resend key is not set (secret ${RESEND_KEY}).` };
   const headers: Record<string, string> = { Authorization: `Bearer ${key}`, "Content-Type": "application/json" };
   if (idempotencyKey) headers["Idempotency-Key"] = idempotencyKey;
@@ -213,7 +216,7 @@ export function emailRoutes(server: Server, ctx: Ctx, cron: Cron): void {
   const { db } = ctx;
   cron.schedule("0 * * * *", (time) => dailyAlert(ctx, time));
 
-  const shown = (settings: Settings) => ({
+  const shown = async (settings: Settings) => ({
     enabled: settings.enabled,
     sender: settings.sender,
     recipients: settings.recipients,
@@ -222,10 +225,10 @@ export function emailRoutes(server: Server, ctx: Ctx, cron: Cron): void {
     weekdaysOnly: settings.weekdaysOnly,
     lastSent: settings.lastSent,
     lastResult: settings.lastResult,
-    keyConfigured: keyOf(ctx) !== null,
+    keyConfigured: (await keyOf(ctx)) !== null,
   });
 
-  server.route("GET", "/api/email-settings", signedIn(ctx, async () => json(shown(await load(ctx)))));
+  server.route("GET", "/api/email-settings", signedIn(ctx, async () => json(await shown(await load(ctx)))));
 
   server.route("PUT", "/api/email-settings", signedIn(ctx, async (request, user) => {
     const body = await readBody(request);
@@ -253,7 +256,7 @@ export function emailRoutes(server: Server, ctx: Ctx, cron: Cron): void {
       audit(user, "changed", "email", "email_settings",
         `E-mail alerts ${enabled ? "on" : "off"}: at ${hour}:00${weekdaysOnly ? " on weekdays" : " every day"}, ${daysAhead} days ahead, to ${recipients.length} recipient(s)`),
     ]);
-    return json(shown(await load(ctx)));
+    return json(await shown(await load(ctx)));
   }, "edit"));
 
   // What today's e-mail would say, as text, without sending it.

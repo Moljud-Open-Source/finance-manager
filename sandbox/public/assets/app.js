@@ -18,6 +18,7 @@ const VIEWS = {
   registers: ["Registers", () => import("/assets/v-registers.js")],
   history: ["History", () => import("/assets/v-history.js")],
   alerts: ["E-mail alerts", () => import("/assets/v-alerts.js")],
+  agent: ["CFO agent", () => import("/assets/v-agent.js")],
 };
 
 const current = () => {

@@ -14,6 +14,7 @@ It is built on [Redoma](https://github.com/Moljud-Open-Source/Redoma) and runs o
 | Know who may do what | [Who may do what](#who-may-do-what-administrators-of-chancela-readall-and-writeall) |
 | See what each screen does | [How it works](#how-it-works) |
 | Send the daily e-mail | [E-mail alerts (Resend)](#e-mail-alerts-resend) |
+| Have the AI agent brief you on the company | [CFO agent and keys](#cfo-agent-and-keys) |
 | Call the API from a script | [API](#api) |
 | Know what is protected and what is your responsibility | [SECURITY.md](SECURITY.md) |
 | Run, test or publish from a terminal | [On your computer](#on-your-computer) and [redoma/README.md](redoma/README.md) |
@@ -63,7 +64,7 @@ The e-mail identifies the person, and every bill records who created it and who 
    | `CHANCELA_URL` | the address of Chancela |
    | `CHANCELA_API_KEY` | the credential from step 3 |
    | `PUBLIC_ORIGIN` (optional) | the address people open in the browser, only when it just forwards to the Worker (see [Behind another domain](#behind-another-domain)) |
-   | `RESEND_API_KEY` (optional) | the [Resend](https://resend.com) key, only for the e-mail alerts (see [E-mail alerts](#e-mail-alerts-resend)) |
+   | `RESEND_API_KEY` (optional) | the [Resend](https://resend.com) key, only for the e-mail alerts (see [E-mail alerts](#e-mail-alerts-resend)). It may be typed in the app instead, in CFO agent › Keys |
 
    Press **Deploy** to apply them. While something is missing, the front page shows these steps and says what is missing.
 
@@ -88,6 +89,7 @@ From then on, every push to the main branch publishes the new version. The setti
 - **Budget**: how much each category should earn or spend per month, per company, next to what it did (by accrual date, as in the income statement). You can repeat January's value for the whole year or start from last year's actuals. To edit, pick a company at the top.
 - **Month closing**: in Registers › Companies, someone with `writeAll` sets "Closed until". From then on nothing dated up to that day may be created, changed, paid, undone, canceled or deleted in that company (the due date, description and notes of an old bill may still change, and it may be paid on a date after the closing). Clearing the date reopens it. Closing and reopening are kept in the history.
 - **E-mail alerts**: once a day, at the chosen hour (Brasília time), the app sends one e-mail with the bills to pay that are overdue or due today, those awaiting approval, what is due in the next days and what is late to receive, for all companies. Up to 10 bills per group, with each group's total and a button to open the app. A day with nothing to report sends nothing. Someone with `writeAll` turns it on, chooses the sender, the recipients (up to 20), the hour, how many days ahead and whether to send only on weekdays, sees a preview of today's e-mail and can send a test.
+- **CFO agent**: writes a briefing on the company with Claude, Anthropic's AI: how it is doing, what is late or due in the next days and what the cash, the margins and the trend say. It reads the balances, the next 30 days of cash, the open and overdue bills and two years of income statement, of all companies, together with the **context** you write for it (what the company sells, its goals, how you want to be told; it answers in the language of the context). Someone with `writeAll` saves the Anthropic key, writes the context and asks for a briefing; everyone reads the latest one. See [CFO agent and keys](#cfo-agent-and-keys).
 - **History**: every creation, edit, approval, payment, reversal, cancellation and reconciliation is recorded with who did it and when.
 - Amounts are kept in cents, as whole numbers, so sums never drift.
 
@@ -102,6 +104,17 @@ From then on, every push to the main branch publishes the new version. The setti
 
 Before a domain is verified, Resend only accepts the sender `onboarding@resend.dev`, and only delivers to the e-mail of the Resend account itself: good for testing, not for the team. If sending fails, the reason shows on the screen (for the test) and in the history (for the daily e-mail).
 
+## CFO agent and keys
+
+1. Create an account at [platform.claude.com](https://platform.claude.com) and, in **API keys**, create a key. Anthropic charges each briefing to that account.
+2. In the app, in **CFO agent › Keys**, press **Set** next to Anthropic and paste the key.
+3. In **Context**, write what the agent should know about the company.
+4. Press **Write a briefing now**. It takes up to a minute.
+
+A briefing sends the numbers above and the descriptions, names and amounts of the open bills to Anthropic; nothing is sent before someone asks for one. The model is Claude Opus 5.6, which Anthropic offers only to organizations that keep its standard 30-day data retention.
+
+**Keys** is where the keys of outside services are typed in the app: Anthropic's, and Resend's when you would rather not set `RESEND_API_KEY` as a secret (the secret wins when both exist). A key goes in and never comes out: the screens show only its last four characters, and the history records who changed it, never its value. The database holds it encrypted with a key derived from `CHANCELA_API_KEY`, so if that credential is replaced the keys must be typed again.
+
 ## API
 
 With a personal API token created in Chancela (`cht_…`), sent as `Authorization: Bearer <token>`. The main routes:
@@ -110,7 +123,7 @@ With a personal API token created in Chancela (`cht_…`), sent as `Authorizatio
 - `GET /api/titles?kind=payable&status=open&from=YYYY-MM-DD&to=YYYY-MM-DD`: the bills (`kind`: `payable` or `receivable`; `status`: `open`, `overdue`, `awaiting`, `approved`, `paid`, `canceled`, `all`);
 - `POST /api/titles`, `PUT /api/titles/:id`, `POST /api/titles/approve`, `POST /api/titles/pay` (with `principalCents`, `interestCents` and `discountCents` for a single bill), `POST /api/titles/unpay`, `POST /api/titles/cancel`, `DELETE /api/titles/:id`, `POST /api/titles/import`;
 - `GET` and `POST /api/titles/:id/attachments` (the body is the file itself, with `?name=`), `GET` and `DELETE /api/attachments/:id`;
-- `GET /api/dashboard`, `GET /api/cashflow`, `GET /api/income-statement` (`basis`: `accrual` or `cash`), `GET /api/cost-center-report`, `GET /api/aging`, `GET` and `PUT /api/budget`, `PUT /api/companies/:id/closing`, `GET` and `PUT /api/email-settings`, `GET /api/email-settings/preview`, `POST /api/email-settings/test`, `GET /api/audit`.
+- `GET /api/dashboard`, `GET /api/cashflow`, `GET /api/income-statement` (`basis`: `accrual` or `cash`), `GET /api/cost-center-report`, `GET /api/aging`, `GET` and `PUT /api/budget`, `PUT /api/companies/:id/closing`, `GET` and `PUT /api/agent`, `POST /api/agent/briefing`, `GET /api/keys`, `PUT` and `DELETE /api/keys/:name`, `GET` and `PUT /api/email-settings`, `GET /api/email-settings/preview`, `POST /api/email-settings/test`, `GET /api/audit`.
 
 The body of a bill: `{ "kind": "payable", "companyId": "co_main", "categoryId": "cat_rent", "description": "Rent", "amountCents": 250000, "issueDate": "2026-03-01", "dueDate": "2026-03-05" }`.
 
@@ -119,6 +132,7 @@ The body of a bill: `{ "kind": "payable", "companyId": "co_main", "categoryId": 
 - If Chancela is down, nobody gets in.
 - There is no direct integration with banks, DDA or Pix: statements come in as OFX files and payments are made at the bank (the boleto code is read and copied from here).
 - It does not issue boletos or invoices.
+- The CFO agent writes a briefing when asked; it does not act on its own, pay or change anything.
 - There is one alert e-mail per day, to the same list of people, with all companies together. Resend's free plan sends up to 100 e-mails per day and 3,000 per month (each recipient counts as one).
 - The import reads CSV, not Excel's .xlsx directly (save as CSV first).
 - Attachments: up to 5 MB each. They take space in the app's database; on Cloudflare's free plan that is 5 GB in total, enough for many thousands of PDFs.
@@ -185,7 +199,7 @@ A copy made before this workflow gets it by running `node sync/finance-manager.t
 
 ## Where things are
 
-`sandbox/` is the app. `main.ts` registers the routes. `chancela.ts` is the only file that talks to Chancela. `auth.ts` finds out who makes each request and what they may do. `db.ts` is the database schema and the starting chart of categories. `label.ts` reads the brand from `public/label/`. `registry.ts` holds the registers, `titles.ts` the bills to pay and to receive (partial payment, interest and discount), `attachments.ts` the attachments, `import.ts` the spreadsheet import, `closing.ts` the month closing, `reconcile.ts` the reconciliation, `reports.ts` the dashboard, cash flow, income statement, cost centers and transfers, `planning.ts` the overdue report and the budget, `email.ts` the daily e-mail, `demo.ts` the example data. `pages.ts` serves the pages, and `/` is also the sign-in. `public/assets/` has the screens: `app.js` is the menu and each `v-*.js` is a screen; `boleto.js` reads the barcode line.
+`sandbox/` is the app. `main.ts` registers the routes. `chancela.ts` is the only file that talks to Chancela. `auth.ts` finds out who makes each request and what they may do. `db.ts` is the database schema and the starting chart of categories. `label.ts` reads the brand from `public/label/`. `registry.ts` holds the registers, `titles.ts` the bills to pay and to receive (partial payment, interest and discount), `attachments.ts` the attachments, `import.ts` the spreadsheet import, `closing.ts` the month closing, `reconcile.ts` the reconciliation, `reports.ts` the dashboard, cash flow, income statement, cost centers and transfers, `planning.ts` the overdue report and the budget, `email.ts` the daily e-mail, `keys.ts` the keys typed in the app, `agent.ts` the CFO agent (the only file that talks to Anthropic, through the `@anthropic-ai/sdk` package), `demo.ts` the example data. `pages.ts` serves the pages, and `/` is also the sign-in. `public/assets/` has the screens: `app.js` is the menu and each `v-*.js` is a screen; `boleto.js` reads the barcode line.
 
 `sync/` holds the update scripts. `deps/` and `redoma/` are the [Redoma](https://github.com/Moljud-Open-Source/Redoma) engine; `node sync/redoma.ts` replaces them with its newest version.
 

@@ -21,8 +21,8 @@ export async function render(root) {
       !can("edit") ? null : h("button", { class: "btn primary", type: "button", onclick: () => edit(settings, root) }, icon("edit"), "Set up")),
     settings.keyConfigured ? null : h("section", { class: "card warn-card" },
       h("h3", null, "The Resend key is missing"),
-      h("p", { class: "note" }, "To send e-mails, create an API key at resend.com (API Keys) and save it in the secret RESEND_API_KEY: "
-        + "in the Cloudflare dashboard, Workers & Pages → this Worker → Settings → Variables and Secrets → Add, type Secret.")),
+      h("p", { class: "note" }, "To send e-mails, create an API key at resend.com (API Keys) and save it here, in CFO agent › Keys. "
+        + "It may also be the secret RESEND_API_KEY in the Cloudflare dashboard, which wins when both exist.")),
     card(
       h("h3", null, "Status"),
       h("p", { class: "note" }, status),

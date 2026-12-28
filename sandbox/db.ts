@@ -242,5 +242,28 @@ export function openDb(databases: Databases): Database {
     // margin and the break-even point come from it. It means nothing for income.
     "ALTER TABLE categories ADD COLUMN behavior TEXT NOT NULL DEFAULT 'fixed'",
     "UPDATE categories SET behavior = 'variable' WHERE statement_group IN ('deductions', 'costs') OR id = 'cat_commissions'",
+
+    // Keys of outside services typed in the app (keys.ts). The value is kept encrypted;
+    // hint is its last characters, to tell one key from another on the screen.
+    `CREATE TABLE stored_keys (
+      name TEXT PRIMARY KEY,
+      sealed TEXT NOT NULL,
+      hint TEXT NOT NULL,
+      updated_by TEXT NOT NULL,
+      updated_at INTEGER NOT NULL
+    )`,
+    // The CFO agent (agent.ts): what the owner told it about the company, and what it wrote.
+    `CREATE TABLE agent_settings (
+      id INTEGER PRIMARY KEY CHECK (id = 1),
+      context TEXT NOT NULL DEFAULT ''
+    )`,
+    "INSERT INTO agent_settings (id) VALUES (1)",
+    `CREATE TABLE agent_briefings (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      at INTEGER NOT NULL,
+      who TEXT NOT NULL,
+      model TEXT NOT NULL,
+      text TEXT NOT NULL
+    )`,
   ]);
 }

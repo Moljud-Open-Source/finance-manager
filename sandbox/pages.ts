@@ -97,6 +97,7 @@ const NAV: [view: string, label: string][] = [
   ["registers", "Registers"],
   ["history", "History"],
   ["alerts", "E-mail alerts"],
+  ["agent", "CFO agent"],
 ];
 
 const APP = document(LABEL.name, "app.js", `<body class="shell">

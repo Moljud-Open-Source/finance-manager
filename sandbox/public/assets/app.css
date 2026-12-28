@@ -369,3 +369,4 @@ td.strong{font-weight:600}
 .warn-card{border-color:var(--warn);background:color-mix(in srgb,var(--warn) 8%,var(--surface))}
 .warn-card h3{color:var(--warn)!important}
 .mail-preview{margin:0;padding:12px;border-radius:8px;background:var(--bg);border:1px solid var(--line);font:12px/1.55 var(--f-mono);white-space:pre-wrap;overflow-wrap:anywhere;max-height:420px;overflow:auto}
+.briefing{font:14px/1.6 var(--f-body);max-height:none}

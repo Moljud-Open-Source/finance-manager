@@ -23,6 +23,8 @@ type Fake = {
   calls: string[];
   mails: Json[]; // what was sent to Resend, with the headers that matter
   resendStatus: number; // what Resend answers
+  asked: Json[]; // what was sent to Anthropic, with the key it came with
+  anthropicStatus: number; // what Anthropic answers
 };
 
 function answer(fake: Fake, request: Request, body: Json | null): Response {
@@ -33,6 +35,12 @@ function answer(fake: Fake, request: Request, body: Json | null): Response {
     return fake.resendStatus === 200
       ? Response.json({ id: `email_${fake.mails.length}` })
       : Response.json({ statusCode: fake.resendStatus, name: "validation_error", message: "The example.com domain is not verified." }, { status: fake.resendStatus });
+  }
+  if (url.origin === "https://api.anthropic.com" && url.pathname === "/v1/messages") {
+    fake.asked.push({ ...body, authorization: request.headers.get("Authorization") });
+    return fake.anthropicStatus === 200
+      ? Response.json({ id: "msg_made_up", type: "message", role: "assistant", model: body?.model, content: [{ type: "text", text: "Cash is tight in the next days.\n- Pay the rent on 05/03/2026." }], stop_reason: "end_turn", stop_sequence: null, usage: { input_tokens: 10, output_tokens: 10 } })
+      : Response.json({ type: "error", error: { type: "authentication_error", message: "invalid x-api-key" } }, { status: fake.anthropicStatus });
   }
   if (fake.down) return new Response("bad gateway", { status: 502 });
   if (url.origin !== URL_) return new Response("not chancela", { status: 404 });
@@ -84,7 +92,7 @@ const RENT = { kind: "payable", companyId: "co_main", categoryId: "cat_rent", de
 export default function ({ test, assert }: Tests) {
   /** A test with the two secrets set and the stand-in answering as Chancela. */
   function chancela(name: string, run: (app: App, fake: Fake) => Promise<void>, withSecrets: Record<string, string> = secrets) {
-    const fake: Fake = { users: new Map(), schemas: [], sessions: new Map(), codes: new Map(), apiTokens: new Map(), origins: [], down: false, calls: [], mails: [], resendStatus: 200 };
+    const fake: Fake = { users: new Map(), schemas: [], sessions: new Map(), codes: new Map(), apiTokens: new Map(), origins: [], down: false, calls: [], mails: [], resendStatus: 200, asked: [], anthropicStatus: 200 };
     test(name, { secrets: withSecrets, http: async (request) => answer(fake, request, request.method === "GET" ? null : ((await request.json().catch(() => null)) as Json | null)) },
       (app) => run(app, fake));
   }
@@ -748,5 +756,65 @@ export default function ({ test, assert }: Tests) {
     assert.equal(failed.status, 502);
     assert(((await failed.json()) as Json).error.message.includes("RESEND_API_KEY"));
     assert.equal(fake.mails.length, 0);
+  });
+
+  chancela("keys typed in the app go in and never come out", async (app, fake) => {
+    const ana = signIn(fake, ANA, "admin");
+    const leo = signIn(fake, "leo@example.com", READS);
+    const AI_KEY = "sk-ant-madeupmadeupmadeup-9xYz"; // made up for tests
+    assert.equal((await send(app, "PUT", "/api/keys/anthropic", { value: AI_KEY }, leo)).status, 403);
+    assert.equal((await send(app, "PUT", "/api/keys/anthropic", { value: "short" }, ana)).status, 422);
+    assert.equal((await send(app, "PUT", "/api/keys/unknown", { value: AI_KEY }, ana)).status, 404);
+    assert.equal((await send(app, "PUT", "/api/keys/anthropic", { value: ` ${AI_KEY} ` }, ana)).status, 200);
+
+    const listed = await (await send(app, "GET", "/api/keys", undefined, leo)).text();
+    assert(!listed.includes(AI_KEY) && !listed.includes("madeup"), "the list never carries a key");
+    const item = (JSON.parse(listed) as Json).items.find((key: Json) => key.name === "anthropic");
+    assert.equal([item.configured, item.usable, item.hint, item.updatedBy], [true, true, "9xYz", ANA]);
+    assert(!(await (await send(app, "GET", "/api/audit", undefined, ana)).text()).includes("madeup"), "nor does the history");
+
+    // The Resend key typed here sends the e-mails when the secret is not set.
+    assert.equal((await send(app, "PUT", "/api/keys/resend", { value: RESEND_KEY }, ana)).status, 200);
+    assert.equal((await get(app, "/api/email-settings", ana)).keyConfigured, true);
+    await send(app, "PUT", "/api/email-settings", { enabled: true, sender: "finance@example.com", recipients: [ANA], hour: 8 }, ana);
+    assert.equal((await send(app, "POST", "/api/email-settings/test", undefined, ana)).status, 200);
+    assert.equal(fake.mails.at(-1)!.authorization, `Bearer ${RESEND_KEY}`);
+
+    assert.equal((await send(app, "DELETE", "/api/keys/resend", undefined, ana)).status, 204);
+    assert.equal((await get(app, "/api/email-settings", ana)).keyConfigured, false);
+  });
+
+  chancela("the CFO agent writes a briefing from the numbers and the owner's context", async (app, fake) => {
+    const ana = signIn(fake, ANA, "admin");
+    const leo = signIn(fake, "leo@example.com", READS);
+    const AI_KEY = "sk-ant-madeupmadeupmadeup-9xYz"; // made up for tests
+    assert.equal((await get(app, "/api/agent", leo)).keyConfigured, false);
+    assert.equal((await send(app, "POST", "/api/agent/briefing", undefined, ana)).status, 409, "no key yet");
+    assert.equal(fake.asked.length, 0);
+
+    await send(app, "PUT", "/api/keys/anthropic", { value: AI_KEY }, ana);
+    assert.equal((await send(app, "PUT", "/api/agent", { context: "We sell consulting. Keep it short." }, leo)).status, 403);
+    assert.equal((await send(app, "PUT", "/api/agent", { context: "x".repeat(8001) }, ana)).status, 422);
+    assert.equal((await send(app, "PUT", "/api/agent", { context: "We sell consulting. Keep it short." }, ana)).status, 200);
+    await send(app, "POST", "/api/titles", RENT, ana);
+
+    assert.equal((await send(app, "POST", "/api/agent/briefing", undefined, leo)).status, 403, "a briefing costs money");
+    const written = await send(app, "POST", "/api/agent/briefing", undefined, ana);
+    assert.equal(written.status, 201);
+    const { briefing } = (await written.json()) as Json;
+    assert(briefing.text.includes("Pay the rent") && briefing.by === ANA, briefing.text);
+    const [asked] = fake.asked;
+    assert.equal(asked.authorization, `Bearer ${AI_KEY}`);
+    assert(asked.system.includes("We sell consulting") && asked.system.includes(LABEL.name), "the context and the brand reach the model");
+    const numbers = JSON.parse(asked.messages[0].content.split("as JSON:")[1]) as Json;
+    assert.equal([numbers.billsToPay.totalOpen, numbers.billsToPay.overdueOrDueInNext7Days[0].description], [2500, "Rent"]);
+    assert.equal((await get(app, "/api/agent", leo)).briefing.text, briefing.text, "whoever reads sees the latest one");
+
+    // A refused key is said plainly, and the key is not in the answer.
+    fake.anthropicStatus = 401;
+    const failed = await send(app, "POST", "/api/agent/briefing", undefined, ana);
+    assert.equal(failed.status, 502);
+    const body = await failed.text();
+    assert(body.includes("refused the key") && !body.includes("madeup"), body);
   });
 }

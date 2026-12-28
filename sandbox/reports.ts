@@ -151,7 +151,7 @@ const FINANCIAL = {
 } as const;
 
 /** The income statement of a year, month by month. */
-async function incomeStatement(ctx: Ctx, options: { company: string | null; year: number; basis: Basis; center: string | null }) {
+export async function incomeStatement(ctx: Ctx, options: { company: string | null; year: number; basis: Basis; center: string | null }) {
   const { company, year, basis, center } = options;
   const date = basis === "cash" ? "t.paid_date" : "t.issue_date";
   // By cash, a category gets what the payment settled of the bill; interest and discounts go apart.
