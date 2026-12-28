@@ -4,7 +4,7 @@ import type { User } from "./auth.ts";
 import { signedIn } from "./auth.ts";
 import type { Permission } from "./chancela.ts";
 import { audit, Reader } from "./check.ts";
-import { STATEMENT_GROUPS } from "./db.ts";
+import { defaultBehavior, STATEMENT_GROUPS } from "./db.ts";
 import type { Ctx } from "./http.ts";
 import { fail, json, readBody } from "./http.ts";
 import { randomId } from "./ids.ts";
@@ -62,12 +62,16 @@ const ACCOUNT: Register = {
 
 const CATEGORY: Register = {
   table: "categories", path: "categories", prefix: "cat_", label: "category", needs: "edit",
-  columns: { kind: "kind", name: "name", statementGroup: "statement_group", active: "active" },
+  columns: { kind: "kind", name: "name", statementGroup: "statement_group", behavior: "behavior", active: "active" },
   read(input) {
     const kind = input.oneOf("kind", ["payable", "receivable"] as const, "Choose expense or income.");
     const group = input.oneOf("statementGroup", STATEMENT_GROUPS.map((item) => item.key), "Choose the income statement line.");
     if (input.ok && STATEMENT_GROUPS.find((item) => item.key === group)?.kind !== kind) input.fail("statementGroup", "That income statement line is not of the same kind as the category.");
-    return { kind, name: input.text("name", "Name", 80, true), statement_group: group, active: input.bool("active", true) };
+    // Fixed or variable only means something for an expense; left out, it follows the line.
+    const behavior = kind === "receivable" ? "fixed"
+      : input.raw("behavior") === undefined ? defaultBehavior(group)
+      : input.oneOf("behavior", ["fixed", "variable"] as const, "Choose fixed or variable.");
+    return { kind, name: input.text("name", "Name", 80, true), statement_group: group, behavior, active: input.bool("active", true) };
   },
 };
 

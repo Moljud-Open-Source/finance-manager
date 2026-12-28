@@ -128,6 +128,9 @@ const STATEMENT = [
 
 const OUTSIDE = ["investments", "distributions", "contributions"] as const;
 
+/** The lines of the income statement that are expenses: each of their categories is fixed or variable. */
+const EXPENSES = new Set<string>(STATEMENT.flatMap((item) => ("key" in item && item.sign < 0 ? [item.key] : [])));
+
 /** Accrual: by the accrual date of the bill. Cash: by the day it was paid. */
 type Basis = "accrual" | "cash";
 
@@ -156,7 +159,7 @@ async function incomeStatement(ctx: Ctx, options: { company: string | null; year
   const filter = centerFilter(center);
   const companyParams = company ? [company] : [];
   const [rows, financial] = await ctx.db.batch([
-    [`SELECT CAST(substr(${date}, 6, 2) AS INTEGER) AS month, cat.id, cat.name, cat.statement_group AS grp, SUM(${value} * ${filter.factor}) AS cents
+    [`SELECT CAST(substr(${date}, 6, 2) AS INTEGER) AS month, cat.id, cat.name, cat.statement_group AS grp, cat.behavior, SUM(${value} * ${filter.factor}) AS cents
       FROM titles t JOIN categories cat ON cat.id = t.category_id ${filter.join}
       WHERE t.canceled = 0 AND ${date} >= ? AND ${date} <= ? ${basis === "cash" ? "AND t.paid_date IS NOT NULL" : ""}
         ${company ? "AND t.company_id = ?" : ""} ${filter.where}
@@ -172,16 +175,20 @@ async function incomeStatement(ctx: Ctx, options: { company: string | null; year
   const zero = () => Array(12).fill(0) as number[];
   const groups = new Map<string, { values: number[]; categories: Map<string, { id: string; name: string; values: number[] }> }>();
   for (const item of STATEMENT_GROUPS) groups.set(item.key, { values: zero(), categories: new Map() });
-  const put = (key: string, id: string, name: string, month: number, amount: number) => {
+  // Expenses of the result, apart from its lines: those that follow sales and those that do not.
+  const variable = zero();
+  const fixed = zero();
+  const put = (key: string, id: string, name: string, month: number, amount: number, behavior = "fixed") => {
     const group = groups.get(key);
     const cents = Math.round(amount);
     if (!group || !cents) return;
     group.values[month - 1] += cents;
+    if (EXPENSES.has(key)) (behavior === "variable" ? variable : fixed)[month - 1] += cents;
     const category = group.categories.get(id) ?? { id, name, values: zero() };
     category.values[month - 1] += cents;
     group.categories.set(id, category);
   };
-  for (const row of rows) put(row.grp as string, row.id as string, row.name as string, row.month as number, row.cents as number);
+  for (const row of rows) put(row.grp as string, row.id as string, row.name as string, row.month as number, row.cents as number, row.behavior as string);
   for (const row of financial) {
     const where = FINANCIAL[row.kind as "payable" | "receivable"];
     put(where.interest[0], where.interest[1], where.interest[2], row.month as number, row.interest as number);
@@ -207,8 +214,14 @@ async function incomeStatement(ctx: Ctx, options: { company: string | null; year
     }
   }
   const gross = groups.get("gross_revenue")!.values;
+  const margin = gross.map((cents, index) => cents - variable[index]);
   return {
     year, basis, lines,
+    // Contribution margin: what is left of the revenue, after the expenses that follow sales, to pay the fixed ones.
+    contribution: {
+      variable, fixed, margin,
+      marginPercent: margin.map((cents, index) => (gross[index] ? Math.round((cents / gross[index]) * 1000) / 10 : null)),
+    },
     outside: OUTSIDE.map((key) => line(key, STATEMENT_GROUPS.find((item) => item.key === key)!.kind === "receivable" ? 1 : -1)),
     marginPercent: running.map((cents, index) => (gross[index] ? Math.round((cents / gross[index]) * 1000) / 10 : null)),
   };

@@ -421,6 +421,15 @@ export default function ({ test, assert }: Tests) {
     assert.equal(line("gross_revenue").values[2], 5_000_00);
     assert.equal(line("net_revenue").values[2], 4_700_00, "accrual: the tax counts in March");
     assert.equal(line("net_profit").total, 2_700_00);
+    // Contribution margin: the tax follows sales (variable), the rent does not (fixed).
+    assert.equal([dre.contribution.variable[2], dre.contribution.margin[2], dre.contribution.fixed[2], dre.contribution.marginPercent[2]], [300_00, 4_700_00, 2_000_00, 94]);
+    const rentCategory = (await get(app, "/api/bootstrap", ana)).categories.find((item: Json) => item.id === "cat_rent");
+    assert.equal([rentCategory.behavior, (await get(app, "/api/bootstrap", ana)).categories.find((item: Json) => item.id === "cat_commissions").behavior], ["fixed", "variable"]);
+    assert.equal((await send(app, "PUT", "/api/categories/cat_rent", { kind: "payable", name: "Rent", statementGroup: "administrative", behavior: "sometimes" }, ana)).status, 422);
+    assert.equal((await send(app, "PUT", "/api/categories/cat_rent", { kind: "payable", name: "Rent", statementGroup: "administrative", behavior: "variable" }, ana)).status, 200);
+    const moved = await get(app, "/api/income-statement?year=2026", ana);
+    assert.equal([moved.contribution.variable[2], moved.contribution.fixed[2]], [2_300_00, 0], "the rent now counts as variable");
+    assert.equal((await send(app, "PUT", "/api/categories/cat_rent", { kind: "payable", name: "Rent", statementGroup: "administrative" }, ana)).status, 200, "left out, it follows the line");
     const cash = await get(app, "/api/income-statement?year=2026&basis=cash", ana);
     assert.equal(cash.lines.find((item: Json) => item.key === "net_profit").total, 3_000_00, "cash: the open tax does not count");
     const onlyCenter = await get(app, `/api/income-statement?year=2026&costCenter=${center.id}`, ana);

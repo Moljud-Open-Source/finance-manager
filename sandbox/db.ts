@@ -27,6 +27,9 @@ export const STATEMENT_GROUPS = [
 
 export type StatementGroup = (typeof STATEMENT_GROUPS)[number]["key"];
 
+/** Fixed or variable: what an expense is taken to be when nobody said, from its line. */
+export const defaultBehavior = (group: string): "fixed" | "variable" => (group === "deductions" || group === "costs" ? "variable" : "fixed");
+
 const SEED_CATEGORIES: [id: string, kind: string, name: string, group: StatementGroup][] = [
   ["cat_products", "receivable", "Product sales", "gross_revenue"],
   ["cat_services", "receivable", "Services", "gross_revenue"],
@@ -233,5 +236,11 @@ export function openDb(databases: Databases): Database {
     "INSERT INTO companies (id, name, cnpj, created_at) VALUES ('co_main', 'Main company', '', 0)",
     "INSERT INTO accounts (id, company_id, name, bank, opening_cents, opening_date, created_at) VALUES ('ac_cash', 'co_main', 'Cash', '', 0, '2000-01-01', 0)",
     `INSERT INTO categories (id, kind, name, statement_group, created_at) VALUES ${SEED_CATEGORIES.map(([id, kind, name, group]) => `(${sql(id)}, ${sql(kind)}, ${sql(name)}, ${sql(group)}, 0)`).join(", ")}`,
+
+    // Whether an expense follows sales ("variable": taxes on sales, goods, commissions)
+    // or stays the same whatever is sold ("fixed": rent, salaries). The contribution
+    // margin and the break-even point come from it. It means nothing for income.
+    "ALTER TABLE categories ADD COLUMN behavior TEXT NOT NULL DEFAULT 'fixed'",
+    "UPDATE categories SET behavior = 'variable' WHERE statement_group IN ('deductions', 'costs') OR id = 'cat_commissions'",
   ]);
 }

@@ -44,8 +44,10 @@ const TABS = {
   },
   categories: {
     label: "Categories", one: "category", path: "categories", need: "edit",
-    note: "The chart of accounts. Each category goes to one line of the income statement.",
-    columns: [["Name", (i) => i.name], ["Type", (i) => (i.kind === "payable" ? "Expense" : "Income")], ["Income statement line", (i) => state.boot.statementGroups.find((g) => g.key === i.statementGroup)?.label ?? ""]],
+    note: "The chart of accounts. Each category goes to one line of the income statement. An expense is variable when it follows sales (taxes on sales, goods, commissions) "
+      + "and fixed when it is the same whatever is sold (rent, salaries): the contribution margin and the break-even point come from that.",
+    columns: [["Name", (i) => i.name], ["Type", (i) => (i.kind === "payable" ? "Expense" : "Income")], ["Income statement line", (i) => state.boot.statementGroups.find((g) => g.key === i.statementGroup)?.label ?? ""],
+      ["Fixed or variable", (i) => (i.kind === "payable" ? (i.behavior === "variable" ? "Variable" : "Fixed") : "—")]],
     sort: (a, b) => a.kind.localeCompare(b.kind) || state.boot.statementGroups.findIndex((g) => g.key === a.statementGroup) - state.boot.statementGroups.findIndex((g) => g.key === b.statementGroup),
     form: (i) => {
       const kind = h("select", { disabled: Boolean(i) }, h("option", { value: "payable", selected: i?.kind !== "receivable" }, "Expense"), h("option", { value: "receivable", selected: i?.kind === "receivable" }, "Income"));
@@ -54,7 +56,17 @@ const TABS = {
       kind.addEventListener("change", draw);
       draw();
       const name = h("input", { value: i?.name ?? "", maxLength: 80 });
-      return [[row(field("Type", kind), field("Income statement line", group)), field("Name", name)], () => ({ kind: kind.value, statementGroup: group.value, name: name.value })];
+      const behavior = h("select", null, h("option", { value: "fixed" }, "Fixed: the same whatever is sold"), h("option", { value: "variable" }, "Variable: follows sales"));
+      const behaviorField = field("Fixed or variable", behavior, "Used by the contribution margin and the break-even point.");
+      // A new expense starts as its line usually is; an existing one keeps what was chosen.
+      const suggest = () => { behavior.value = ["deductions", "costs"].includes(group.value) ? "variable" : "fixed"; };
+      const show = () => { behaviorField.hidden = kind.value !== "payable"; };
+      kind.addEventListener("change", () => { suggest(); show(); });
+      group.addEventListener("change", suggest);
+      if (i) behavior.value = i.behavior ?? "fixed"; else suggest();
+      show();
+      return [[row(field("Type", kind), field("Income statement line", group)), field("Name", name), behaviorField],
+        () => ({ kind: kind.value, statementGroup: group.value, name: name.value, behavior: behavior.value })];
     },
   },
   costCenters: {
