@@ -23,9 +23,14 @@ export const STATEMENT_GROUPS = [
   { key: "investments", kind: "payable", label: "Investments (outside the income statement)" },
   { key: "distributions", kind: "payable", label: "Profit distributions (outside the income statement)" },
   { key: "contributions", kind: "receivable", label: "Capital contributions and loans (outside the income statement)" },
+  // Paying what payroll.ts already counted month by month: by accrual it is no longer a result.
+  { key: "provision_payments", kind: "payable", label: "13th salary, vacation and termination paid (provisioned before)" },
 ] as const;
 
 export type StatementGroup = (typeof STATEMENT_GROUPS)[number]["key"];
+
+/** The groups that move cash but are not results. `provision_payments` is one only by accrual: by cash it is a personnel expense. */
+export const OUTSIDE = ["investments", "distributions", "contributions", "provision_payments"] as const;
 
 /** Fixed or variable: what an expense is taken to be when nobody said, from its line. */
 export const defaultBehavior = (group: string): "fixed" | "variable" => (group === "deductions" || group === "costs" ? "variable" : "fixed");
@@ -279,5 +284,48 @@ export function openDb(databases: Databases): Database {
     )`,
     `INSERT INTO scenarios (key, revenue_bp, growth_bp, variable_bp, fixed_bp, default_bp, delay_months) VALUES
       ('pessimistic', -1500, 0, 500, 500, 800, 1), ('realistic', 0, 0, 0, 0, 200, 0), ('optimistic', 1500, 100, 0, 0, 100, 0)`,
+
+    // What the platform that sells sent (integration.ts): its own id for a customer and for a sale.
+    "ALTER TABLE contacts ADD COLUMN external_id TEXT",
+    "CREATE UNIQUE INDEX contacts_by_external ON contacts (external_id) WHERE external_id IS NOT NULL",
+    "ALTER TABLE titles ADD COLUMN external_id TEXT",
+    "CREATE UNIQUE INDEX titles_by_external ON titles (external_id) WHERE external_id IS NOT NULL",
+
+    // Employees (payroll.ts): hired under the CLT, with 13th salary, vacation and termination
+    // rights that build up month by month, or contractors (PJ), who cost only their fee.
+    `CREATE TABLE employees (
+      id TEXT PRIMARY KEY,
+      company_id TEXT NOT NULL REFERENCES companies (id),
+      cost_center_id TEXT REFERENCES cost_centers (id),
+      name TEXT NOT NULL,
+      document TEXT NOT NULL DEFAULT '',
+      kind TEXT NOT NULL CHECK (kind IN ('clt', 'pj')),
+      role TEXT NOT NULL DEFAULT '',
+      salary_cents INTEGER NOT NULL CHECK (salary_cents > 0),
+      admission_date TEXT NOT NULL,
+      termination_date TEXT,
+      active INTEGER NOT NULL DEFAULT 1,
+      created_at INTEGER NOT NULL
+    )`,
+    // The rates the provisions use, in hundredths of a percent. A single row. They start as
+    // a company in the Simples Nacional pays: FGTS of 8% and no employer INSS on the payroll.
+    `CREATE TABLE payroll_settings (
+      id INTEGER PRIMARY KEY CHECK (id = 1),
+      regime TEXT NOT NULL DEFAULT 'simples' CHECK (regime IN ('simples', 'presumido', 'real')),
+      fgts_bp INTEGER NOT NULL DEFAULT 800,
+      employer_bp INTEGER NOT NULL DEFAULT 0,
+      fine_bp INTEGER NOT NULL DEFAULT 4000,
+      notice_bp INTEGER NOT NULL DEFAULT 0
+    )`,
+    "INSERT INTO payroll_settings (id) VALUES (1)",
+    `INSERT INTO categories (id, kind, name, statement_group, behavior, created_at)
+      VALUES ('cat_provisions_paid', 'payable', '13th salary, vacation and termination paid', 'provision_payments', 'fixed', 0)`,
+
+    // The CFO agent's briefing by e-mail, once a day, to the people of the e-mail alerts.
+    "ALTER TABLE agent_settings ADD COLUMN daily INTEGER NOT NULL DEFAULT 0",
+    "ALTER TABLE agent_settings ADD COLUMN hour INTEGER NOT NULL DEFAULT 8",
+    "ALTER TABLE agent_settings ADD COLUMN weekdays_only INTEGER NOT NULL DEFAULT 1",
+    "ALTER TABLE agent_settings ADD COLUMN last_sent TEXT",
+    "ALTER TABLE agent_settings ADD COLUMN last_result TEXT NOT NULL DEFAULT ''",
   ]);
 }

@@ -3,11 +3,12 @@ import type { Server } from "../deps/server.ts";
 import { signedIn } from "./auth.ts";
 import { addDays, audit, brl, marks, Reader, today, validDate } from "./check.ts";
 import { closedProblem, closings } from "./closing.ts";
-import { STATEMENT_GROUPS } from "./db.ts";
+import { OUTSIDE, STATEMENT_GROUPS } from "./db.ts";
 import { hasDemo } from "./demo.ts";
 import type { Ctx } from "./http.ts";
 import { empty, fail, json, readBody } from "./http.ts";
 import { randomId } from "./ids.ts";
+import { provisions } from "./payroll.ts";
 import { shownTitle, TITLE_SELECT, type TitleRow } from "./titles.ts";
 
 // What the money says: account balances, the dashboard, the cash flow (what was
@@ -126,8 +127,6 @@ const STATEMENT = [
   { total: "net_profit", label: "Net profit" },
 ] as const;
 
-const OUTSIDE = ["investments", "distributions", "contributions"] as const;
-
 /** The lines of the income statement that are expenses: each of their categories is fixed or variable. */
 const EXPENSES = new Set<string>(STATEMENT.flatMap((item) => ("key" in item && item.sign < 0 ? [item.key] : [])));
 
@@ -188,7 +187,16 @@ export async function incomeStatement(ctx: Ctx, options: { company: string | nul
     category.values[month - 1] += cents;
     group.categories.set(id, category);
   };
-  for (const row of rows) put(row.grp as string, row.id as string, row.name as string, row.month as number, row.cents as number, row.behavior as string);
+  for (const row of rows) {
+    // By cash, paying a 13th salary or a vacation is a personnel expense like any other; by accrual it was counted before, month by month.
+    const key = basis === "cash" && row.grp === "provision_payments" ? "personnel" : (row.grp as string);
+    put(key, row.id as string, row.name as string, row.month as number, row.cents as number, row.behavior as string);
+  }
+  if (basis === "accrual") {
+    for (const item of await provisions(ctx, { company, year, center })) {
+      item.values.forEach((cents, index) => put("personnel", item.id, item.name, index + 1, cents));
+    }
+  }
   for (const row of financial) {
     const where = FINANCIAL[row.kind as "payable" | "receivable"];
     put(where.interest[0], where.interest[1], where.interest[2], row.month as number, row.interest as number);

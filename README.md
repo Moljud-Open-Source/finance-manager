@@ -15,6 +15,7 @@ It is built on [Redoma](https://github.com/Moljud-Open-Source/Redoma) and runs o
 | See what each screen does | [How it works](#how-it-works) |
 | Send the daily e-mail | [E-mail alerts (Resend)](#e-mail-alerts-resend) |
 | Have the AI agent brief you on the company | [CFO agent and keys](#cfo-agent-and-keys) |
+| Have your sales platform send its customers and sales | [Integration with the platform that sells](#integration-with-the-platform-that-sells) |
 | Call the API from a script | [API](#api) |
 | Know what is protected and what is your responsibility | [SECURITY.md](SECURITY.md) |
 | Run, test or publish from a terminal | [On your computer](#on-your-computer) and [redoma/README.md](redoma/README.md) |
@@ -92,6 +93,7 @@ From then on, every push to the main branch publishes the new version. The setti
 - **Month closing**: in Registers › Companies, someone with `writeAll` sets "Closed until". From then on nothing dated up to that day may be created, changed, paid, undone, canceled or deleted in that company (the due date, description and notes of an old bill may still change, and it may be paid on a date after the closing). Clearing the date reopens it. Closing and reopening are kept in the history.
 - **E-mail alerts**: once a day, at the chosen hour (Brasília time), the app sends one e-mail with the bills to pay that are overdue or due today, those awaiting approval, what is due in the next days and what is late to receive, for all companies. Up to 10 bills per group, with each group's total and a button to open the app. A day with nothing to report sends nothing. Someone with `writeAll` turns it on, chooses the sender, the recipients (up to 20), the hour, how many days ahead and whether to send only on weekdays, sees a preview of today's e-mail and can send a test.
 - **CFO agent**: writes a briefing on the company with Claude, Anthropic's AI: how it is doing, what is late or due in the next days and what the cash, the margins and the trend say. It reads the balances, the next 30 days of cash, the open and overdue bills, two years of income statement, the break-even point and the three scenarios, of all companies, together with the **context** you write for it (what the company sells, its goals, how you want to be told; it answers in the language of the context). Someone with `writeAll` saves the Anthropic key, writes the context and asks for a briefing; everyone reads the latest one. See [CFO agent and keys](#cfo-agent-and-keys).
+- **Payroll**: the employees, apart from suppliers: hired under the CLT or contractors (PJ), each with salary or fee, admission, company and cost center. For someone under the CLT it works out what each month costs beyond the salary: a twelfth of the 13th salary, a twelfth of the vacation with its third, FGTS and employer INSS on both, and the fine on the FGTS in case of dismissal. These four **provisions** go into the income statement by accrual, under personnel expenses, in every month the person works (a month counts with 15 days or more worked), and so into the break-even point, the scenarios and the CFO agent's briefing. When the 13th salary, a vacation or a termination is paid, the bill goes in the category "13th salary, vacation and termination paid", which by accrual stays outside the result (the cost was counted before) and by cash is a personnel expense. The screen also estimates what dismissing each person today would cost (notice, fine on the FGTS, proportional 13th salary and vacation). **Rates** holds the tax regime and the percentages: it starts as Simples Nacional (FGTS 8%, no employer INSS, fine 40%) and choosing Lucro Presumido or Lucro Real suggests 27,8% of employer charges; every rate can be changed. The salaries themselves, and their monthly FGTS and INSS, are the bills you register.
 - **History**: every creation, edit, approval, payment, reversal, cancellation and reconciliation is recorded with who did it and when.
 - Amounts are kept in cents, as whole numbers, so sums never drift.
 
@@ -112,10 +114,24 @@ Before a domain is verified, Resend only accepts the sender `onboarding@resend.d
 2. In the app, in **CFO agent › Keys**, press **Set** next to Anthropic and paste the key.
 3. In **Context**, write what the agent should know about the company.
 4. Press **Write a briefing now**. It takes up to a minute.
+5. To receive it without asking, press **Change** under the briefing and turn on the briefing by e-mail: once a day, at the hour you choose (Brasília time), every day or only on weekdays, the agent writes a briefing and sends it to the sender and recipients of [E-mail alerts](#e-mail-alerts-resend), through the Resend key. Each one is charged to the Anthropic account.
 
 A briefing sends the numbers above and the descriptions, names and amounts of the open bills to Anthropic; nothing is sent before someone asks for one. The model is Claude Opus 5.6, which Anthropic offers only to organizations that keep its standard 30-day data retention.
 
 **Keys** is where the keys of outside services are typed in the app: Anthropic's, and Resend's when you would rather not set `RESEND_API_KEY` as a secret (the secret wins when both exist). A key goes in and never comes out: the screens show only its last four characters, and the history records who changed it, never its value. The database holds it encrypted with a key derived from `CHANCELA_API_KEY`, so if that credential is replaced the keys must be typed again.
+
+## Integration with the platform that sells
+
+The system where customers sign up and buy tells Finance Manager about each customer and each sale, so they appear here as contacts and as bills to receive (and in the cash flow forecast) without anyone typing them.
+
+1. In Chancela, create a user for the platform with `writeAll`, and a personal API token for it. Keep the token as a secret of the platform.
+2. The platform calls the routes below with `Authorization: Bearer <token>`, naming customers and sales by **its own ids** (letters, digits and `. _ : -`, up to 80 characters).
+
+- `PUT /api/integration/customers/:id` with `{ name, document?, email?, phone? }`: creates the customer or brings it up to date. A contact already registered by hand with the same CPF or CNPJ becomes that customer instead of a second one.
+- `PUT /api/integration/sales/:id` with `{ customerExternalId, description, amountCents, issueDate, dueDate?, status?, paidDate?, paidCents?, customer?, companyId?, accountId?, categoryId? }`: the sale as it is now. `status` is `open` (the default: money still to come), `paid` (with `paidDate`; `paidCents` when what arrived differs from the amount, such as after a gateway fee) or `canceled`. `customer` (same fields as above) sends the customer along. `companyId` and `accountId` are needed only when there is more than one company or bank account; `categoryId` defaults to service revenue.
+- `GET /api/integration/sales/:id`: how the sale is here.
+
+Each call says how things are now, so sending the same one twice changes nothing and a call that failed can simply be sent again. A sale already received here is not changed from outside (409): a refund is registered in the app. A closed month answers 409 too.
 
 ## API
 
@@ -125,7 +141,7 @@ With a personal API token created in Chancela (`cht_…`), sent as `Authorizatio
 - `GET /api/titles?kind=payable&status=open&from=YYYY-MM-DD&to=YYYY-MM-DD`: the bills (`kind`: `payable` or `receivable`; `status`: `open`, `overdue`, `awaiting`, `approved`, `paid`, `canceled`, `all`);
 - `POST /api/titles`, `PUT /api/titles/:id`, `POST /api/titles/approve`, `POST /api/titles/pay` (with `principalCents`, `interestCents` and `discountCents` for a single bill), `POST /api/titles/unpay`, `POST /api/titles/cancel`, `DELETE /api/titles/:id`, `POST /api/titles/import`;
 - `GET` and `POST /api/titles/:id/attachments` (the body is the file itself, with `?name=`), `GET` and `DELETE /api/attachments/:id`;
-- `GET /api/dashboard`, `GET /api/cashflow`, `GET /api/income-statement` (`basis`: `accrual` or `cash`), `GET /api/cost-center-report`, `GET /api/aging`, `GET` and `PUT /api/budget`, `GET /api/break-even` and `GET /api/scenarios` (`months`: 3, 6 or 12), `PUT /api/scenarios/:key` (`pessimistic`, `realistic` or `optimistic`), `PUT /api/companies/:id/closing`, `GET` and `PUT /api/agent`, `POST /api/agent/briefing`, `GET /api/keys`, `PUT` and `DELETE /api/keys/:name`, `GET` and `PUT /api/email-settings`, `GET /api/email-settings/preview`, `POST /api/email-settings/test`, `GET /api/audit`.
+- `GET /api/dashboard`, `GET /api/cashflow`, `GET /api/income-statement` (`basis`: `accrual` or `cash`), `GET /api/cost-center-report`, `GET /api/aging`, `GET` and `PUT /api/budget`, `GET /api/break-even` and `GET /api/scenarios` (`months`: 3, 6 or 12), `PUT /api/scenarios/:key` (`pessimistic`, `realistic` or `optimistic`), `PUT /api/companies/:id/closing`, `GET /api/payroll` (`year`), `POST /api/employees`, `PUT /api/employees/:id`, `PUT /api/payroll-settings`, `GET` and `PUT /api/agent`, `POST /api/agent/briefing`, `GET /api/keys`, `PUT` and `DELETE /api/keys/:name`, `GET` and `PUT /api/email-settings`, `GET /api/email-settings/preview`, `POST /api/email-settings/test`, `GET /api/audit`.
 
 The body of a bill: `{ "kind": "payable", "companyId": "co_main", "categoryId": "cat_rent", "description": "Rent", "amountCents": 250000, "issueDate": "2026-03-01", "dueDate": "2026-03-05" }`.
 
@@ -134,7 +150,8 @@ The body of a bill: `{ "kind": "payable", "companyId": "co_main", "categoryId": 
 - If Chancela is down, nobody gets in.
 - There is no direct integration with banks, DDA or Pix: statements come in as OFX files and payments are made at the bank (the boleto code is read and copied from here).
 - It does not issue boletos or invoices.
-- The CFO agent writes a briefing when asked; it does not act on its own, pay or change anything.
+- The CFO agent writes a briefing when asked, or once a day by e-mail when turned on; it does not pay or change anything.
+- Payroll is a management estimate, not the payslip: it does not work out the employee's INSS and income tax, overtime, benefits or raises during the year (the provisions take the current salary), and the dismissal estimate takes earlier vacations as taken. The accountant's numbers are the official ones.
 - There is one alert e-mail per day, to the same list of people, with all companies together. Resend's free plan sends up to 100 e-mails per day and 3,000 per month (each recipient counts as one).
 - The import reads CSV, not Excel's .xlsx directly (save as CSV first).
 - Attachments: up to 5 MB each. They take space in the app's database; on Cloudflare's free plan that is 5 GB in total, enough for many thousands of PDFs.
@@ -201,7 +218,7 @@ A copy made before this workflow gets it by running `node sync/finance-manager.t
 
 ## Where things are
 
-`sandbox/` is the app. `main.ts` registers the routes. `chancela.ts` is the only file that talks to Chancela. `auth.ts` finds out who makes each request and what they may do. `db.ts` is the database schema and the starting chart of categories. `label.ts` reads the brand from `public/label/`. `registry.ts` holds the registers, `titles.ts` the bills to pay and to receive (partial payment, interest and discount), `attachments.ts` the attachments, `import.ts` the spreadsheet import, `closing.ts` the month closing, `reconcile.ts` the reconciliation, `reports.ts` the dashboard, cash flow, income statement, cost centers and transfers, `planning.ts` the overdue report and the budget, `scenarios.ts` the break-even point and the scenarios, `email.ts` the daily e-mail, `keys.ts` the keys typed in the app, `agent.ts` the CFO agent (the only file that talks to Anthropic, through the `@anthropic-ai/sdk` package), `demo.ts` the example data. `pages.ts` serves the pages, and `/` is also the sign-in. `public/assets/` has the screens: `app.js` is the menu and each `v-*.js` is a screen; `boleto.js` reads the barcode line.
+`sandbox/` is the app. `main.ts` registers the routes. `chancela.ts` is the only file that talks to Chancela. `auth.ts` finds out who makes each request and what they may do. `db.ts` is the database schema and the starting chart of categories. `label.ts` reads the brand from `public/label/`. `registry.ts` holds the registers, `titles.ts` the bills to pay and to receive (partial payment, interest and discount), `attachments.ts` the attachments, `import.ts` the spreadsheet import, `closing.ts` the month closing, `reconcile.ts` the reconciliation, `reports.ts` the dashboard, cash flow, income statement, cost centers and transfers, `planning.ts` the overdue report and the budget, `scenarios.ts` the break-even point and the scenarios, `payroll.ts` the employees and their provisions, `integration.ts` the customers and sales sent by the platform that sells, `email.ts` the daily e-mail, `keys.ts` the keys typed in the app, `agent.ts` the CFO agent (the only file that talks to Anthropic, through the `@anthropic-ai/sdk` package), `demo.ts` the example data. `pages.ts` serves the pages, and `/` is also the sign-in. `public/assets/` has the screens: `app.js` is the menu and each `v-*.js` is a screen; `boleto.js` reads the barcode line.
 
 `sync/` holds the update scripts. `deps/` and `redoma/` are the [Redoma](https://github.com/Moljud-Open-Source/Redoma) engine; `node sync/redoma.ts` replaces them with its newest version.
 

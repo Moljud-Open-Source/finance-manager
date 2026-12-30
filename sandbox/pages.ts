@@ -95,6 +95,7 @@ const NAV: [view: string, label: string][] = [
   ["break-even", "Break-even point"],
   ["scenarios", "Scenarios"],
   ["cost-centers", "Cost centers"],
+  ["payroll", "Payroll"],
   ["transfers", "Transfers"],
   ["registers", "Registers"],
   ["history", "History"],

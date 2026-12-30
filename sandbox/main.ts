@@ -9,7 +9,9 @@ import { keyRoutes } from "./keys.ts";
 import { openDb } from "./db.ts";
 import type { Ctx } from "./http.ts";
 import { fail } from "./http.ts";
+import { integrationRoutes } from "./integration.ts";
 import { importRoutes } from "./import.ts";
+import { payrollRoutes } from "./payroll.ts";
 import { pageRoutes } from "./pages.ts";
 import { planningRoutes } from "./planning.ts";
 import { reconcileRoutes } from "./reconcile.ts";
@@ -38,6 +40,8 @@ import { titleRoutes } from "./titles.ts";
  *   reports.ts      dashboard, cash flow, income statement, cost centers, transfers
  *   planning.ts     overdue receivables (aging) and budget
  *   scenarios.ts    break-even point and the projection in three scenarios
+ *   payroll.ts      employees and what their 13th salary, vacation and termination cost each month
+ *   integration.ts  customers and sales sent by the platform that sells
  *   email.ts        the daily e-mail with due dates, sent through Resend
  *   keys.ts         keys of outside services typed in the app, kept encrypted
  *   agent.ts        the CFO agent: a briefing on the company written by Claude
@@ -60,7 +64,9 @@ export default function main({ server, databases, secrets, http, cron }: Deps) {
   scenarioRoutes(server, ctx);
   emailRoutes(server, ctx, cron);
   keyRoutes(server, ctx);
-  agentRoutes(server, ctx);
+  agentRoutes(server, ctx, cron);
+  integrationRoutes(server, ctx);
+  payrollRoutes(server, ctx);
   demoRoutes(server, ctx);
   pageRoutes(server, ctx);
   server.route("*", "/api/*", () => fail(404, "NOT_FOUND", "Route not found."));

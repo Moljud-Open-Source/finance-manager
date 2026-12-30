@@ -16,6 +16,7 @@ const VIEWS = {
   "break-even": ["Break-even point", () => import("/assets/v-break-even.js")],
   scenarios: ["Scenarios", () => import("/assets/v-scenarios.js")],
   "cost-centers": ["Cost centers", () => import("/assets/v-cost-centers.js")],
+  payroll: ["Payroll", () => import("/assets/v-payroll.js")],
   transfers: ["Transfers", () => import("/assets/v-transfers.js")],
   registers: ["Registers", () => import("/assets/v-registers.js")],
   history: ["History", () => import("/assets/v-history.js")],

@@ -23,6 +23,11 @@ export async function render(root) {
       agent.briefing
         ? [h("pre", { class: "mail-preview briefing" }, agent.briefing.text), h("p", { class: "note muted" }, `Written on ${stamp(agent.briefing.at)}, asked by ${agent.briefing.by}.`)]
         : h("p", { class: "note" }, "No briefing yet."),
+      h("p", { class: "note" }, agent.daily
+        ? `By e-mail every ${agent.weekdaysOnly ? "weekday" : "day"} at ${String(agent.hour).padStart(2, "0")}:00 (Brasília time), to the people of E-mail alerts.`
+        : "Not sent by e-mail: a briefing is written only when someone asks.",
+        editable ? h("button", { class: "btn sm ghost", type: "button", onclick: () => editSchedule(agent, root) }, "Change") : null),
+      agent.lastResult ? h("p", { class: "note muted" }, `Last automatic sending: ${agent.lastResult}`) : null,
       h("p", { class: "note muted" }, "A briefing sends the balances, the income statement and the open bills (descriptions, names and amounts) of all companies to Anthropic, and each one is charged to the key's account.")),
     card(
       h("div", { class: "head-row" }, h("h3", null, "Context"),
@@ -59,13 +64,31 @@ function editContext(agent, root) {
   const context = h("textarea", { rows: 14, maxLength: 8000, placeholder: "We are a services company with 12 people. Revenue comes mostly from monthly contracts…" });
   context.value = agent.context;
   formDialog("Context of the CFO agent", [field("What the agent should know", context, "Up to 8,000 characters. Do not write passwords or keys here: it is sent to Anthropic with every briefing.")], async () => {
-    const message = await submit("PUT", "/api/agent", { context: context.value });
+    const message = await submit("PUT", "/api/agent", { context: context.value, daily: agent.daily, hour: agent.hour, weekdaysOnly: agent.weekdaysOnly });
     if (!message) {
       toast("Context saved.");
       render(root);
     }
     return message;
   }, { wide: true });
+}
+
+function editSchedule(agent, root) {
+  const daily = h("input", { type: "checkbox", checked: agent.daily });
+  const hour = h("select", null, Array.from({ length: 24 }, (_, value) => h("option", { value: String(value), selected: value === agent.hour }, `${String(value).padStart(2, "0")}:00`)));
+  const weekdays = h("input", { type: "checkbox", checked: agent.weekdaysOnly });
+  formDialog("Briefing by e-mail", [
+    h("label", { class: "check" }, daily, " Write a briefing every day and send it by e-mail"),
+    field("Hour (Brasília time)", hour, "It goes to the sender and recipients set in E-mail alerts, through the Resend key. Each briefing is charged to the Anthropic key's account."),
+    h("label", { class: "check" }, weekdays, " Only on weekdays (Monday to Friday)"),
+  ], async () => {
+    const message = await submit("PUT", "/api/agent", { context: agent.context, daily: daily.checked, hour: Number(hour.value), weekdaysOnly: weekdays.checked });
+    if (!message) {
+      toast("Saved.");
+      render(root);
+    }
+    return message;
+  });
 }
 
 function editKey(item, root) {

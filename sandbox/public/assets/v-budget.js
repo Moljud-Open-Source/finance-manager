@@ -8,7 +8,7 @@ import {
 } from "/assets/shared.js";
 
 const f = { year: Number(today().slice(0, 4)), month: Number(today().slice(5, 7)) }; // month 0: the whole year
-const OUTSIDE = ["investments", "distributions", "contributions"];
+const OUTSIDE = ["investments", "distributions", "contributions", "provision_payments"];
 
 export async function render(root) {
   const body = h("div");

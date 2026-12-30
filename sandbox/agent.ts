@@ -1,9 +1,12 @@
 import Anthropic from "@anthropic-ai/sdk";
+import type { Cron } from "../deps/cron.ts";
 import type { Server } from "../deps/server.ts";
+import type { User } from "./auth.ts";
 import { signedIn } from "./auth.ts";
 import { addDays, audit, Reader, today } from "./check.ts";
 import type { Ctx } from "./http.ts";
 import { fail, json, readBody } from "./http.ts";
+import { sendToAlertList } from "./email.ts";
 import { readKey } from "./keys.ts";
 import { LABEL } from "./label.ts";
 import { cashflow, incomeStatement } from "./reports.ts";
@@ -133,16 +136,57 @@ async function write(ctx: Ctx, key: string, context: string): Promise<Written> {
   }
 }
 
-export function agentRoutes(server: Server, ctx: Ctx): void {
+/** Who signs the history for what the agent does by itself. */
+const SYSTEM: User = { id: "system", admin: true, can: { read: true, edit: true }, username: "system", email: "system (CFO agent)" };
+
+/** Writes a briefing and keeps it. */
+async function brief(ctx: Ctx, user: User): Promise<Written> {
+  const key = await readKey(ctx, "anthropic");
+  if (!key) return { ok: false, status: 409, message: "Save the Anthropic key first, in Keys." };
+  const [settings] = await ctx.db.query<{ context: string }>("SELECT context FROM agent_settings WHERE id = 1");
+  const written = await write(ctx, key, settings.context);
+  if (!written.ok) return written;
+  await ctx.db.batch([
+    ["INSERT INTO agent_briefings (at, who, model, text) VALUES (?, ?, ?, ?)", Date.now(), user.email, written.model, written.text],
+    // Only the newest few are kept.
+    ["DELETE FROM agent_briefings WHERE id NOT IN (SELECT id FROM agent_briefings ORDER BY id DESC LIMIT 30)"],
+    audit(user, "asked", "agent_briefings", "briefing", "briefing from the CFO agent"),
+  ]);
+  return written;
+}
+
+const stamp = (time: number) => new Date(time - 3 * 3600_000).toISOString().slice(0, 16).replace(/(\d+)-(\d+)-(\d+)T/, "$3/$2/$1 at ");
+
+/** The hourly job: once a day, at the chosen hour (Brasília time), writes a briefing and e-mails it. */
+export async function dailyBriefing(ctx: Ctx, time: Date): Promise<void> {
+  const [settings] = await ctx.db.query<{ daily: number; hour: number; weekdays_only: number }>("SELECT daily, hour, weekdays_only FROM agent_settings WHERE id = 1");
+  const local = new Date(time.getTime() - 3 * 3600_000);
+  if (settings.daily !== 1 || local.getUTCHours() !== settings.hour) return;
+  if (settings.weekdays_only === 1 && (local.getUTCDay() === 0 || local.getUTCDay() === 6)) return;
+  const date = today(time.getTime());
+  // Claim the day first: a second run on the same day does nothing.
+  const claimed = await ctx.db.query("UPDATE agent_settings SET last_sent = ? WHERE id = 1 AND (last_sent IS NULL OR last_sent <> ?) RETURNING id", date, date);
+  if (claimed.length === 0) return;
+  const written = await brief(ctx, SYSTEM);
+  const sent = written.ok ? await sendToAlertList(ctx, `CFO briefing for ${date.split("-").reverse().join("/")}`, written.text, `briefing-${date}`) : { ok: false, message: written.message };
+  await ctx.db.batch([
+    ["UPDATE agent_settings SET last_result = ? WHERE id = 1", `${stamp(time.getTime())}: ${sent.message}`],
+    audit(SYSTEM, sent.ok ? "sent" : "failed", "email", "agent_settings", `CFO briefing by e-mail: ${sent.message}`),
+  ]);
+}
+
+export function agentRoutes(server: Server, ctx: Ctx, cron: Cron): void {
   const { db } = ctx;
+  cron.schedule("0 * * * *", (time) => dailyBriefing(ctx, time));
 
   const state = async () => {
     const [[settings], [last]] = await db.batch([
-      ["SELECT context FROM agent_settings WHERE id = 1"],
+      ["SELECT * FROM agent_settings WHERE id = 1"],
       ["SELECT at, who, model, text FROM agent_briefings ORDER BY id DESC LIMIT 1"],
     ]);
     return {
       context: settings.context as string,
+      daily: settings.daily === 1, hour: settings.hour as number, weekdaysOnly: settings.weekdays_only === 1, lastResult: settings.last_result as string,
       keyConfigured: (await readKey(ctx, "anthropic")) !== null,
       briefing: last ? { at: last.at, by: last.who, model: last.model, text: last.text } : null,
     };
@@ -154,26 +198,21 @@ export function agentRoutes(server: Server, ctx: Ctx): void {
     const input = new Reader((await readBody(request)) ?? {});
     const raw = input.raw("context");
     if (typeof raw !== "string" || raw.length > MAX_CONTEXT) return fail(422, "INVALID_FIELDS", "Check the context.", { context: `Write up to ${MAX_CONTEXT} characters.` });
+    const daily = input.bool("daily", false);
+    const hour = input.int("hour", 0, 23, 8, "Choose an hour from 0 to 23.");
+    const weekdaysOnly = input.bool("weekdaysOnly", true);
+    if (!input.ok) return fail(422, "INVALID_FIELDS", "Check the fields.", input.fields);
     await db.batch([
-      ["UPDATE agent_settings SET context = ? WHERE id = 1", raw.trim()],
-      audit(user, "edited", "agent_settings", "context", "context of the CFO agent"),
+      ["UPDATE agent_settings SET context = ?, daily = ?, hour = ?, weekdays_only = ? WHERE id = 1", raw.trim(), daily ? 1 : 0, hour, weekdaysOnly ? 1 : 0],
+      audit(user, "edited", "agent_settings", "context", `CFO agent: context${daily ? `, and a briefing by e-mail every ${weekdaysOnly ? "weekday" : "day"} at ${hour}:00` : ""}`),
     ]);
     return json(await state());
   }, "edit"));
 
   // Writes a new briefing. Each one is a paid call to Anthropic, so only whoever may change things asks for it.
   server.route("POST", "/api/agent/briefing", signedIn(ctx, async (_request, user) => {
-    const key = await readKey(ctx, "anthropic");
-    if (!key) return fail(409, "KEY_MISSING", "Save the Anthropic key first, in Keys.");
-    const [settings] = await db.query<{ context: string }>("SELECT context FROM agent_settings WHERE id = 1");
-    const written = await write(ctx, key, settings.context);
-    if (!written.ok) return fail(written.status, "AGENT_FAILED", written.message);
-    await db.batch([
-      ["INSERT INTO agent_briefings (at, who, model, text) VALUES (?, ?, ?, ?)", Date.now(), user.email, written.model, written.text],
-      // Only the newest few are kept.
-      ["DELETE FROM agent_briefings WHERE id NOT IN (SELECT id FROM agent_briefings ORDER BY id DESC LIMIT 30)"],
-      audit(user, "asked", "agent_briefings", "briefing", "briefing from the CFO agent"),
-    ]);
+    const written = await brief(ctx, user);
+    if (!written.ok) return fail(written.status, written.status === 409 ? "KEY_MISSING" : "AGENT_FAILED", written.message);
     return json(await state(), 201);
   }, "edit"));
 }

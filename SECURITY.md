@@ -14,7 +14,8 @@ Please do not open a public issue for a vulnerability. Report it privately throu
 - **Attachments** are served with `nosniff`; only PDFs and images open in the browser, and a file whose content does not match its type is only downloaded.
 - **Secrets** (`CHANCELA_API_KEY`, `RESEND_API_KEY`) are read only by the code that needs them and never sent to the browser or written to the history.
 - **Keys typed in the app** (CFO agent › Keys) are kept encrypted (AES-GCM) with a key derived from `CHANCELA_API_KEY`, which the database does not hold. No route returns them, and the history records that a key changed, never its value. Whoever controls the Cloudflare account has both the database and that secret, and so can still recover them.
-- **The CFO agent sends data out only when asked**: a briefing sends the balances, the income statement and the open bills (descriptions, names and amounts) to Anthropic, with the context written for the agent.
+- **The integration routes** (`/api/integration/…`) take the same sign-in as every other route: a personal Chancela token of a user with `writeAll`. Whoever holds that token can do everything `writeAll` does, so keep it as a secret of the platform that calls and revoke it in Chancela if it leaks.
+- **The CFO agent sends data out only when asked**, or once a day when someone with `writeAll` turns on the briefing by e-mail: a briefing sends the balances, the income statement and the open bills (descriptions, names and amounts) to Anthropic, with the context written for the agent.
 - **The history** records every change, with who and when.
 
 ## What is your responsibility

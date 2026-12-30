@@ -2,6 +2,7 @@ import type { App, Tests } from "../deps/testing.ts";
 import { accessOf, administers } from "./chancela.ts";
 import { addMonths, today } from "./check.ts";
 import { LABEL } from "./label.ts";
+import { monthCost, terminationCost, worksIn } from "./payroll.ts";
 import { breakEven, project } from "./scenarios.ts";
 
 // The users come from Chancela, so every test answers this app's calls to it with a
@@ -868,4 +869,131 @@ export default function ({ test, assert }: Tests) {
     assert.equal([realistic.assumptions.growthPercent, realistic.months.length, realistic.months[0].resultCents, realistic.months[1].revenueCents], [2.5, 12, 1_700_00, 3_075_00]);
     assert(plan.scenarios[0].totals.resultCents < realistic.totals.resultCents && realistic.totals.resultCents < plan.scenarios[2].totals.resultCents, "worse, expected, better");
   });
+
+  test("what an employee costs a month, and what dismissing them would cost", () => {
+    const simples = { fgts: 800, employer: 0, fine: 4000, notice: 0 };
+    const cost = monthCost("clt", 3_000_00, simples);
+    // 13th: 1/12. Vacation: 1/12 plus a third. FGTS on both: 8%. Fine: 40% of the month's FGTS.
+    assert.equal([cost.thirteenthCents, cost.vacationCents, cost.chargesCents, cost.terminationCents], [250_00, 333_33, 46_67, 114_67]);
+    assert.equal([cost.fgtsCents, cost.employerCents, cost.provisionsCents, cost.totalCents], [240_00, 0, 744_67, 3_984_67]);
+    const presumido = monthCost("clt", 3_000_00, { ...simples, employer: 2780 });
+    assert.equal([presumido.employerCents, presumido.chargesCents], [834_00, 208_83], "outside the Simples the payroll also pays employer INSS");
+    assert.equal(monthCost("pj", 3_000_00, simples).totalCents, 3_000_00, "a contractor costs the fee");
+
+    const ana = { admission_date: "2026-03-16", termination_date: null as string | null, salary_cents: 3_000_00 };
+    assert.equal([worksIn(ana, "2026-02"), worksIn(ana, "2026-03"), worksIn({ ...ana, admission_date: "2026-03-17" }, "2026-03")], [false, true, false], "a month counts with 15 days or more");
+    assert.equal([worksIn({ ...ana, termination_date: "2026-06-14" }, "2026-06"), worksIn({ ...ana, termination_date: "2026-06-15" }, "2026-06")], [false, true]);
+
+    // Two years and a half: notice of 36 days, the fine on 30 months of FGTS (with the 13th), half a vacation.
+    const leaving = terminationCost({ admission_date: "2024-01-01", termination_date: null, salary_cents: 3_000_00 }, simples, "2026-07-01");
+    assert.equal([leaving.noticeCents, leaving.fineCents, leaving.thirteenthCents, leaving.vacationCents], [3_600_00, 3_120_00, 1_750_00, 2_000_00]);
+    assert.equal(leaving.totalCents, 10_470_00);
+  });
+
+  chancela("employees: their provisions go into the income statement by accrual", async (app, fake) => {
+    const ana = signIn(fake, ANA, "admin");
+    const leo = signIn(fake, "leo@example.com", READS);
+    const year = Number(today().slice(0, 4));
+    const worker = { companyId: "co_main", name: "Caio Example", kind: "clt", role: "Developer", salaryCents: 3_000_00, admissionDate: `${year - 1}-01-01` };
+    assert.equal((await send(app, "POST", "/api/employees", worker, leo)).status, 403);
+    assert.equal((await send(app, "POST", "/api/employees", { ...worker, kind: "intern" }, ana)).status, 422);
+    assert.equal((await send(app, "POST", "/api/employees", { ...worker, terminationDate: `${year - 2}-01-01` }, ana)).status, 422);
+    const created = await send(app, "POST", "/api/employees", worker, ana);
+    assert.equal(created.status, 201);
+    const { item } = (await created.json()) as Json;
+    assert.equal((await send(app, "POST", "/api/employees", { ...worker, name: "Dora Example", kind: "pj", salaryCents: 5_000_00, admissionDate: `${year}-07-01` }, ana)).status, 201);
+
+    const payroll = await get(app, `/api/payroll?year=${year}`, leo);
+    assert.equal(payroll.employees.map((person: Json) => [person.name, person.monthly.totalCents, person.termination === null]), [["Caio Example", 3_984_67, false], ["Dora Example", 5_000_00, true]]);
+    assert.equal([payroll.months[0].people, payroll.months[0].totalCents, payroll.months[6].people, payroll.months[6].totalCents], [1, 3_984_67, 2, 8_984_67]);
+
+    // By accrual the four provisions are personnel expenses; by cash nothing was paid yet.
+    const dre = await get(app, `/api/income-statement?year=${year}`, leo);
+    const personnel = dre.lines.find((line: Json) => line.key === "personnel");
+    assert.equal([personnel.values[0], personnel.total, personnel.categories.length, dre.contribution.fixed[0]], [744_67, 744_67 * 12, 4, 744_67]);
+    const cash = await get(app, `/api/income-statement?year=${year}&basis=cash`, leo);
+    assert.equal(cash.lines.find((line: Json) => line.key === "personnel").total, 0);
+
+    // Paying the 13th salary: outside the result by accrual (it was provisioned), a personnel expense by cash.
+    const paid = { ...RENT, categoryId: "cat_provisions_paid", description: "13th salary", amountCents: 3_000_00, issueDate: `${year}-01-20`, dueDate: `${year}-01-20`, payNow: true, paidDate: `${year}-01-20`, accountId: "ac_cash" };
+    assert.equal((await send(app, "POST", "/api/titles", paid, ana)).status, 201);
+    const after = await get(app, `/api/income-statement?year=${year}`, leo);
+    assert.equal([after.lines.find((line: Json) => line.key === "personnel").values[0], after.outside.find((line: Json) => line.key === "provision_payments").values[0]], [744_67, 3_000_00]);
+    assert.equal((await get(app, `/api/income-statement?year=${year}&basis=cash`, leo)).lines.find((line: Json) => line.key === "personnel").values[0], 3_000_00);
+
+    // Another regime changes the charges; someone who left stops counting.
+    assert.equal((await send(app, "PUT", "/api/payroll-settings", { regime: "presumido", fgtsPercent: 8, employerPercent: 27.8, finePercent: 40, noticePercent: 0 }, leo)).status, 403);
+    assert.equal((await send(app, "PUT", "/api/payroll-settings", { regime: "presumido", fgtsPercent: 8, employerPercent: 27.8, finePercent: 40, noticePercent: 0 }, ana)).status, 200);
+    assert.equal((await get(app, `/api/payroll?year=${year}`, leo)).employees[0].monthly.employerCents, 834_00);
+    assert.equal((await send(app, "PUT", `/api/employees/${item.id}`, { ...worker, terminationDate: `${year}-03-31` }, ana)).status, 200);
+    assert.equal((await get(app, `/api/payroll?year=${year}`, leo)).months.map((month: Json) => month.people).slice(0, 5), [1, 1, 1, 0, 0]);
+  });
+
+  chancela("the platform sends customers and sales, and sending twice changes nothing", async (app, fake) => {
+    const ana = signIn(fake, ANA, "admin");
+    const leo = signIn(fake, "leo@example.com", READS);
+    const customer = { name: "Clinic Example", document: "10.000.096/0001-00", email: "pay@clinic.example.com" };
+    assert.equal((await send(app, "PUT", "/api/integration/customers/usr_77", customer, leo)).status, 403);
+    assert.equal((await send(app, "PUT", "/api/integration/customers/bad id", customer, ana)).status, 400);
+    assert.equal((await send(app, "PUT", "/api/integration/customers/usr_77", { name: "" }, ana)).status, 422);
+    const first = await send(app, "PUT", "/api/integration/customers/usr_77", customer, ana);
+    assert.equal(first.status, 201);
+    const again = await send(app, "PUT", "/api/integration/customers/usr_77", { ...customer, name: "Clinic Example Ltd" }, ana);
+    assert.equal([again.status, ((await again.json()) as Json).id], [200, ((await first.json()) as Json).id]);
+
+    // Someone typed here before, with the same CNPJ, becomes the platform's customer instead of a second one.
+    await send(app, "POST", "/api/contacts", { name: "Bakery Example", document: "10.000.095/0001-00", isCustomer: true }, ana);
+    assert.equal((await send(app, "PUT", "/api/integration/customers/usr_78", { name: "Bakery Example", document: "10000095000100" }, ana)).status, 200);
+    const contacts = (await get(app, "/api/bootstrap", ana)).contacts;
+    assert.equal(contacts.map((contact: Json) => [contact.name, contact.isCustomer]), [["Bakery Example", true], ["Clinic Example Ltd", true]]);
+
+    const sale = { customerExternalId: "usr_77", description: "Credits: 100", amountCents: 500_00, issueDate: "2026-03-10", dueDate: "2026-03-20" };
+    assert.equal((await send(app, "PUT", "/api/integration/sales/ord_1", { ...sale, customerExternalId: "usr_unknown" }, ana)).status, 422, "the customer comes first");
+    const made = await send(app, "PUT", "/api/integration/sales/ord_1", sale, ana);
+    assert.equal([made.status, ((await made.json()) as Json).status], [201, "open"]);
+    const same = await send(app, "PUT", "/api/integration/sales/ord_1", sale, ana);
+    assert.equal([same.status, ((await same.json()) as Json).changed], [200, false]);
+    assert.equal((await get(app, "/api/titles?kind=receivable&status=all", ana)).titles.length, 1, "one bill, not two");
+    const flow = await get(app, "/api/cashflow?from=2026-03-01&to=2027-12-31&group=month", ana);
+    assert.equal(flow.rows.reduce((sum: number, row: Json) => sum + row.inPlanned, 0), 500_00, "the sale is in the forecast");
+
+    // The amount changes while open; then the money arrives.
+    assert.equal((await send(app, "PUT", "/api/integration/sales/ord_1", { ...sale, amountCents: 600_00 }, ana)).status, 200);
+    const paid = await send(app, "PUT", "/api/integration/sales/ord_1", { ...sale, amountCents: 600_00, status: "paid", paidDate: "2026-03-18" }, ana);
+    assert.equal([paid.status, ((await paid.json()) as Json).status], [200, "paid"]);
+    const { title } = await get(app, "/api/integration/sales/ord_1", leo);
+    assert.equal([title.status, title.paidCents, title.accountId, title.contactName], ["paid", 600_00, "ac_cash", "Clinic Example Ltd"]);
+    assert.equal(((await (await send(app, "PUT", "/api/integration/sales/ord_1", { ...sale, amountCents: 600_00, status: "paid", paidDate: "2026-03-18" }, ana)).json()) as Json).changed, false);
+    assert.equal((await send(app, "PUT", "/api/integration/sales/ord_1", { ...sale, status: "canceled" }, ana)).status, 409, "what was received is not undone from outside");
+
+    // A sale may bring its customer along, be born paid, or be canceled while open.
+    const born = await send(app, "PUT", "/api/integration/sales/ord_2", { ...sale, customerExternalId: "usr_79", customer: { name: "Studio Example" }, status: "paid", paidDate: "2026-03-11", paidCents: 480_00 }, ana);
+    assert.equal(born.status, 201);
+    assert.equal((await get(app, "/api/integration/sales/ord_2", ana)).title.discountCents, 20_00, "the fee the gateway kept is a discount given");
+    await send(app, "PUT", "/api/integration/sales/ord_3", sale, ana);
+    assert.equal((await send(app, "PUT", "/api/integration/sales/ord_3", { ...sale, status: "canceled" }, ana)).status, 200);
+    assert.equal((await get(app, "/api/integration/sales/ord_3", ana)).title.status, "canceled");
+    assert.equal((await send(app, "GET", "/api/integration/sales/ord_9", undefined, ana)).status, 404);
+  });
+
+  chancela("the CFO agent e-mails its briefing once a day when asked to", async (app, fake) => {
+    const ana = signIn(fake, ANA, "admin");
+    await send(app, "PUT", "/api/keys/anthropic", { value: "sk-ant-madeupmadeupmadeup-9xYz" }, ana); // made up for tests
+    await send(app, "PUT", "/api/email-settings", { enabled: false, sender: "finance@example.com", recipients: [ANA], hour: 8 }, ana);
+    await app.runCron("2026-03-05T10:00:00Z");
+    assert.equal(fake.asked.length, 0, "off until someone turns it on");
+
+    assert.equal((await send(app, "PUT", "/api/agent", { context: "Short.", daily: true, hour: 7, weekdaysOnly: true }, ana)).status, 200);
+    await app.runCron("2026-03-05T11:00:00Z"); // 08:00 in Brasília: not the hour
+    await app.runCron("2026-03-07T10:00:00Z"); // Saturday
+    assert.equal(fake.asked.length, 0);
+    await app.runCron("2026-03-05T10:00:00Z"); // 07:00 on a Thursday
+    await app.runCron("2026-03-05T10:00:00Z"); // again the same day: nothing
+    assert.equal([fake.asked.length, fake.mails.length], [1, 1]);
+    const mail = fake.mails[0];
+    assert.equal([mail.subject, mail.to, mail.idempotencyKey], ["CFO briefing for 05/03/2026", [ANA], "briefing-2026-03-05"]);
+    assert(mail.text.includes("Pay the rent") && mail.html.includes("Pay the rent"), mail.text);
+    const agent = await get(app, "/api/agent", ana);
+    assert(agent.daily && agent.lastResult.includes("Sent to") && agent.briefing.by.includes("CFO agent"), agent.lastResult);
+  }, { ...secrets, RESEND_API_KEY: RESEND_KEY });
 }

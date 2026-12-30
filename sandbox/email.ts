@@ -187,6 +187,21 @@ async function deliver(ctx: Ctx, settings: Settings, mail: Mail, idempotencyKey?
   return { ok: false, message: `Resend refused to send it (${response.status})${detail ? `: ${detail}` : "."}${hint}` };
 }
 
+/** Sends a plain text to the sender and recipients of the e-mail alerts: the CFO agent's briefing. */
+export async function sendToAlertList(ctx: Ctx, subject: string, text: string, idempotencyKey?: string): Promise<{ ok: boolean; message: string }> {
+  const settings = await load(ctx);
+  if (!settings.sender || settings.recipients.length === 0) return { ok: false, message: "Set the sender and the recipients in E-mail alerts first." };
+  const html = `<!doctype html><html><body style="margin:0;padding:24px;background:#f5f5f7;font-family:Arial,Helvetica,sans-serif;color:#1b1f2a">
+<div style="max-width:640px;margin:0 auto;background:#ffffff;border-radius:8px;padding:24px">
+<p style="margin:0 0 4px;font-size:12px;letter-spacing:.08em;color:#c2410c;font-weight:bold">${escape(LABEL.name.toUpperCase())}</p>
+<h1 style="margin:0 0 16px;font-size:20px">${escape(subject)}</h1>
+<div style="white-space:pre-wrap;font-size:14px;line-height:1.6">${escape(text)}</div>
+${settings.appUrl ? `<p style="margin:28px 0 0"><a href="${escape(`${settings.appUrl}/#/agent`)}" style="display:inline-block;background:#1b1f2a;color:#ffffff;text-decoration:none;padding:10px 18px;border-radius:6px;font-size:14px">Open ${escape(LABEL.name)}</a></p>` : ""}
+<p style="margin:24px 0 0;font-size:12px;color:#6b7183">Written by the CFO agent. Who receives it is set in E-mail alerts.</p>
+</div></body></html>`;
+  return deliver(ctx, settings, { subject, html, text, count: 0 }, idempotencyKey);
+}
+
 const stamp = (time: number) => new Date(time - 3 * 3600_000).toISOString().slice(0, 16).replace(/(\d+)-(\d+)-(\d+)T/, "$3/$2/$1 at ");
 
 /** The hourly job: sends the day's e-mail once, at the chosen hour. */
