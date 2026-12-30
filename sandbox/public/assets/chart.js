@@ -1,4 +1,4 @@
-// Two small SVG charts with hover tooltips: a line (one series) and paired bars
+// Small SVG charts with hover tooltips: a line (one series), several lines to compare, and paired bars
 // (money in above the axis, money out below it, so the direction tells them apart
 // as well as the color). Colors come from CSS tokens, so they follow the theme.
 
@@ -125,5 +125,27 @@ export function flowChart(points, { format, axis, label }) {
     h("span", null, h("i", { class: "sw in" }), "Money in (above)"),
     h("span", null, h("i", { class: "sw out" }), "Money out (below)"),
     h("span", null, h("i", { class: "sw bal" }), "Balance"));
+  return h("div", null, legend, chart);
+}
+
+/**
+ * Several lines over the same months, to compare them.
+ * labels: the x labels; series: [{ name, tone: "low" | "mid" | "high", values: cents[] }].
+ * Each line differs by color and by stroke (dashed, solid, dotted), and the legend names them.
+ */
+export function linesChart(labels, series, { format, axis, label }) {
+  const chart = h("div", { class: "chart tall", role: "img", ariaLabel: label });
+  if (labels.length === 0) return chart;
+  const { s, grid } = frame(series.flatMap((item) => item.values), axis);
+  const x = (i) => PAD.left + ((W - PAD.left - PAD.right) * i) / Math.max(1, labels.length - 1);
+  const root = svg("svg", { viewBox: `0 0 ${W} ${H}` }, grid, xLabels(labels.map((text) => ({ x: text })), x));
+  for (const item of series) {
+    const d = item.values.map((value, i) => `${i ? "L" : "M"}${x(i).toFixed(1)},${s.y(value).toFixed(1)}`).join("");
+    root.append(svg("path", { d, class: `ch-line ch-${item.tone}` }));
+  }
+  chart.append(root);
+  withTooltip(chart, root, labels.length, x, (i) => [h("b", null, labels[i]), ...series.map((item) => h("span", null, `${item.name} ${format(item.values[i])}`))],
+    (px) => Math.round(((px - PAD.left) / (W - PAD.left - PAD.right)) * (labels.length - 1 || 1)));
+  const legend = h("div", { class: "legend" }, series.map((item) => h("span", null, h("i", { class: `sw line ${item.tone}` }), item.name)));
   return h("div", null, legend, chart);
 }

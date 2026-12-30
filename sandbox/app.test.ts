@@ -1,6 +1,8 @@
 import type { App, Tests } from "../deps/testing.ts";
 import { accessOf, administers } from "./chancela.ts";
+import { addMonths, today } from "./check.ts";
 import { LABEL } from "./label.ts";
+import { breakEven, project } from "./scenarios.ts";
 
 // The users come from Chancela, so every test answers this app's calls to it with a
 // small stand-in: who exists and which tokens open what.
@@ -816,5 +818,54 @@ export default function ({ test, assert }: Tests) {
     assert.equal(failed.status, 502);
     const body = await failed.text();
     assert(body.includes("refused the key") && !body.includes("madeup"), body);
+  });
+
+  test("a scenario projects result and cash from the base and its assumptions", () => {
+    const base = { revenueCents: 100_000_00, variableCents: 30_000_00, fixedCents: 50_000_00 };
+    assert.equal(breakEven(50_000_00, 0.7), 71_428_57);
+    assert.equal(breakEven(50_000_00, 0), null, "nothing is left of each sale");
+    const same = project(base, { revenuePercent: 0, growthPercent: 0, variablePercent: 0, fixedPercent: 0, defaultPercent: 0, delayMonths: 0 }, "2026-11", 10_000_00);
+    assert.equal([same.months[0].month, same.months[11].month, same.months[0].resultCents, same.months[11].cashCents], ["2026-11", "2027-10", 20_000_00, 250_000_00]);
+    assert.equal([same.totals.resultCents, same.breakEvenCents, same.negativeMonth], [240_000_00, 71_428_57, null]);
+
+    // Half the sales, paid a month late: the first month still receives what the base sold.
+    const bad = project(base, { revenuePercent: -50, growthPercent: 0, variablePercent: 0, fixedPercent: 0, defaultPercent: 0, delayMonths: 1 }, "2026-11", 10_000_00);
+    assert.equal(bad.months.slice(0, 5).map((item) => item.cashCents), [45_000_00, 30_000_00, 15_000_00, 0, -15_000_00]);
+    assert.equal([bad.months[0].resultCents, bad.negativeMonth, bad.lowestCashMonth], [-15_000_00, "2027-03", "2027-10"]);
+
+    // Growth compounds, and what is never paid is a loss in the result and in the cash.
+    const good = project(base, { revenuePercent: 10, growthPercent: 10, variablePercent: 0, fixedPercent: 10, defaultPercent: 10, delayMonths: 0 }, "2026-11", 0);
+    assert.equal([good.months[0].revenueCents, good.months[1].revenueCents, good.months[0].fixedCents, good.months[0].lossCents], [110_000_00, 121_000_00, 55_000_00, 11_000_00]);
+    assert.equal([good.months[0].resultCents, good.months[0].cashCents], [11_000_00, 11_000_00]);
+  });
+
+  chancela("break-even point and scenarios come from the last complete months", async (app, fake) => {
+    const ana = signIn(fake, ANA, "admin");
+    const leo = signIn(fake, "leo@example.com", READS);
+    const last = addMonths(`${today().slice(0, 7)}-01`, -1); // the first day of last month
+    const make = (body: Json) => send(app, "POST", "/api/titles", { ...RENT, issueDate: last, dueDate: last, ...body }, ana);
+    await make({ kind: "receivable", categoryId: "cat_services", description: "Consulting", amountCents: 9_000_00 });
+    await make({ amountCents: 3_000_00 }); // rent: fixed
+    await make({ categoryId: "cat_sales_taxes", description: "Simples", amountCents: 900_00 }); // variable
+    await make({ kind: "receivable", categoryId: "cat_services", description: "This month does not count", amountCents: 50_000_00, issueDate: today(), dueDate: today() });
+
+    const even = await get(app, "/api/break-even?months=3", leo);
+    assert.equal(even.months.map((item: Json) => item.revenueCents), [0, 0, 9_000_00]);
+    assert.equal([even.months[2].month, even.months[2].variableCents, even.months[2].fixedCents], [last.slice(0, 7), 900_00, 3_000_00]);
+    assert.equal([even.average, even.marginPercent, even.breakEvenCents], [{ revenueCents: 3_000_00, variableCents: 300_00, fixedCents: 1_000_00 }, 90, 1_111_11]);
+    assert.equal((await send(app, "GET", "/api/break-even?months=5", undefined, leo)).status, 400);
+
+    const zero = { revenuePercent: 0, growthPercent: 0, variablePercent: 0, fixedPercent: 0, defaultPercent: 0, delayMonths: 0 };
+    assert.equal((await send(app, "PUT", "/api/scenarios/realistic", zero, leo)).status, 403);
+    assert.equal((await send(app, "PUT", "/api/scenarios/realistic", { ...zero, defaultPercent: 120 }, ana)).status, 422);
+    assert.equal((await send(app, "PUT", "/api/scenarios/likely", zero, ana)).status, 404);
+    assert.equal((await send(app, "PUT", "/api/scenarios/realistic", { ...zero, growthPercent: 2.5 }, ana)).status, 200);
+
+    const plan = await get(app, "/api/scenarios?months=3", leo);
+    assert.equal([plan.startMonth, plan.startingCashCents, plan.base.revenueCents], [today().slice(0, 7), 0, 3_000_00]);
+    assert.equal(plan.scenarios.map((item: Json) => item.key), ["pessimistic", "realistic", "optimistic"]);
+    const realistic = plan.scenarios[1];
+    assert.equal([realistic.assumptions.growthPercent, realistic.months.length, realistic.months[0].resultCents, realistic.months[1].revenueCents], [2.5, 12, 1_700_00, 3_075_00]);
+    assert(plan.scenarios[0].totals.resultCents < realistic.totals.resultCents && realistic.totals.resultCents < plan.scenarios[2].totals.resultCents, "worse, expected, better");
   });
 }

@@ -7,6 +7,7 @@ import { fail, json, readBody } from "./http.ts";
 import { readKey } from "./keys.ts";
 import { LABEL } from "./label.ts";
 import { cashflow, incomeStatement } from "./reports.ts";
+import { breakEven, scenarios } from "./scenarios.ts";
 
 // The CFO agent. It reads the company's numbers (balances, the next 30 days of
 // cash, open and overdue bills, the income statement) together with what the
@@ -61,6 +62,9 @@ async function snapshot(ctx: Ctx) {
       contributionMargin: data.contribution.margin.map(reais),
     };
   };
+  const plan = await scenarios(ctx, null, 6);
+  const marginRate = plan.base.revenueCents ? (plan.base.revenueCents - plan.base.variableCents) / plan.base.revenueCents : 0;
+  const even = breakEven(plan.base.fixedCents, marginRate);
   return {
     today: now,
     currency: "BRL",
@@ -73,6 +77,16 @@ async function snapshot(ctx: Ctx) {
     billsToPay: { ...side("payable"), overdueOrDueInNext7Days: payables.map(bill) },
     billsToReceive: { ...side("receivable"), largestOverdue: late.map(bill) },
     incomeStatementAccrualBasis: [await statement(year), await statement(year - 1)],
+    // From the average of the last 6 complete months.
+    breakEven: {
+      averageMonthlyRevenue: reais(plan.base.revenueCents), averageMonthlyVariableExpenses: reais(plan.base.variableCents), averageMonthlyFixedExpenses: reais(plan.base.fixedCents),
+      monthlyRevenueWhereResultIsZero: even === null ? null : reais(even),
+    },
+    // The next 12 months under the assumptions the owner set for each scenario (changes against that average).
+    scenarios: plan.scenarios.map((item) => ({
+      name: item.label, assumptions: item.assumptions, revenueIn12Months: reais(item.totals.revenueCents), resultIn12Months: reais(item.totals.resultCents),
+      lowestCash: reais(item.lowestCashCents), lowestCashMonth: item.lowestCashMonth, firstMonthWithNegativeCash: item.negativeMonth,
+    })),
   };
 }
 

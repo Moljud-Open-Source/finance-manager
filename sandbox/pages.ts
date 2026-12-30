@@ -92,6 +92,8 @@ const NAV: [view: string, label: string][] = [
   ["reconciliation", "Bank reconciliation"],
   ["income-statement", "Income statement"],
   ["budget", "Budget"],
+  ["break-even", "Break-even point"],
+  ["scenarios", "Scenarios"],
   ["cost-centers", "Cost centers"],
   ["transfers", "Transfers"],
   ["registers", "Registers"],

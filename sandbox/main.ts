@@ -15,6 +15,7 @@ import { planningRoutes } from "./planning.ts";
 import { reconcileRoutes } from "./reconcile.ts";
 import { registryRoutes } from "./registry.ts";
 import { reportRoutes } from "./reports.ts";
+import { scenarioRoutes } from "./scenarios.ts";
 import { titleRoutes } from "./titles.ts";
 
 /**
@@ -36,6 +37,7 @@ import { titleRoutes } from "./titles.ts";
  *   reconcile.ts    bank statements (OFX) and reconciliation
  *   reports.ts      dashboard, cash flow, income statement, cost centers, transfers
  *   planning.ts     overdue receivables (aging) and budget
+ *   scenarios.ts    break-even point and the projection in three scenarios
  *   email.ts        the daily e-mail with due dates, sent through Resend
  *   keys.ts         keys of outside services typed in the app, kept encrypted
  *   agent.ts        the CFO agent: a briefing on the company written by Claude
@@ -55,6 +57,7 @@ export default function main({ server, databases, secrets, http, cron }: Deps) {
   reconcileRoutes(server, ctx);
   reportRoutes(server, ctx);
   planningRoutes(server, ctx);
+  scenarioRoutes(server, ctx);
   emailRoutes(server, ctx, cron);
   keyRoutes(server, ctx);
   agentRoutes(server, ctx);

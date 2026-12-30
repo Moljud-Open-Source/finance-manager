@@ -265,5 +265,19 @@ export function openDb(databases: Databases): Database {
       model TEXT NOT NULL,
       text TEXT NOT NULL
     )`,
+
+    // The assumptions of each scenario of the projection (scenarios.ts), as changes against
+    // what the company has been doing. Percentages are kept in hundredths of a percent.
+    `CREATE TABLE scenarios (
+      key TEXT PRIMARY KEY CHECK (key IN ('pessimistic', 'realistic', 'optimistic')),
+      revenue_bp INTEGER NOT NULL,
+      growth_bp INTEGER NOT NULL,
+      variable_bp INTEGER NOT NULL,
+      fixed_bp INTEGER NOT NULL,
+      default_bp INTEGER NOT NULL,
+      delay_months INTEGER NOT NULL
+    )`,
+    `INSERT INTO scenarios (key, revenue_bp, growth_bp, variable_bp, fixed_bp, default_bp, delay_months) VALUES
+      ('pessimistic', -1500, 0, 500, 500, 800, 1), ('realistic', 0, 0, 0, 0, 200, 0), ('optimistic', 1500, 100, 0, 0, 100, 0)`,
   ]);
 }

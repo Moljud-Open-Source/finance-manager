@@ -370,3 +370,14 @@ td.strong{font-weight:600}
 .warn-card h3{color:var(--warn)!important}
 .mail-preview{margin:0;padding:12px;border-radius:8px;background:var(--bg);border:1px solid var(--line);font:12px/1.55 var(--f-mono);white-space:pre-wrap;overflow-wrap:anywhere;max-height:420px;overflow:auto}
 .briefing{font:14px/1.6 var(--f-body);max-height:none}
+.ch-line.ch-low{stroke:var(--late);stroke-dasharray:6 4}
+.ch-line.ch-mid{stroke:var(--ink)}
+.ch-line.ch-high{stroke:var(--ok);stroke-dasharray:2 3}
+.sw.line{height:0;width:18px;border-radius:0;border-top:2px solid var(--ink)}
+.sw.line.low{border-top:2px dashed var(--late)}
+.sw.line.high{border-top:2px dotted var(--ok)}
+.scen{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:14px}
+.scen .card{margin:0}
+.facts{display:grid;grid-template-columns:1fr auto;gap:6px 12px;margin:10px 0 0;font-size:13px}
+.facts dt{color:var(--ink-2)}
+.facts dd{margin:0;text-align:right;font-family:var(--f-mono);font-variant-numeric:tabular-nums}

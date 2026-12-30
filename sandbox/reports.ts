@@ -18,7 +18,7 @@ import { shownTitle, TITLE_SELECT, type TitleRow } from "./titles.ts";
 type Account = { id: string; name: string; company_id: string; opening_cents: number; opening_date: string };
 
 /** The accounts of one company, or of all of them; just one when `account` is given. */
-async function accountsOf(ctx: Ctx, company: string | null, account: string | null): Promise<Account[]> {
+export async function accountsOf(ctx: Ctx, company: string | null, account: string | null): Promise<Account[]> {
   if (account) return ctx.db.query<Account>("SELECT id, name, company_id, opening_cents, opening_date FROM accounts WHERE id = ?", account);
   if (company) return ctx.db.query<Account>("SELECT id, name, company_id, opening_cents, opening_date FROM accounts WHERE company_id = ? AND active = 1 ORDER BY name", company);
   return ctx.db.query<Account>("SELECT id, name, company_id, opening_cents, opening_date FROM accounts WHERE active = 1 ORDER BY name");
